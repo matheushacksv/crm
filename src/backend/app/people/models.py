@@ -3,6 +3,7 @@ from typing import Any
 from django.conf import settings
 from django.db import models
 
+from app.companies.models import Company
 from app.companies.tenancy import TenantModel
 from app.people.names import split_name
 
@@ -84,27 +85,52 @@ class EmailType(models.TextChoices):
     OTHER = "other", "Other"
 
 
-class PersonPhone(models.Model):
-    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="phones")
-    number = models.CharField(max_length=32, db_index=True)
-    type = models.CharField(max_length=10, choices=PhoneType, default=PhoneType.MOBILE)
+class ContactPoint(models.Model):
+    """Copies the person's company and alive state so the DB can enforce
+    "one phone/e-mail per alive person in a company". Services keep them in sync."""
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="+")
+    is_alive = models.BooleanField(default=True)
     is_primary = models.BooleanField(default=False)
 
     class Meta:
+        abstract = True
         ordering = ["-is_primary", "pk"]
+
+
+class PersonPhone(ContactPoint):
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="phones")
+    number = models.CharField(max_length=32)
+    type = models.CharField(max_length=10, choices=PhoneType, default=PhoneType.MOBILE)
+
+    class Meta(ContactPoint.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "number"],
+                condition=models.Q(is_alive=True),
+                name="unique_alive_phone_per_company",
+                violation_error_message="Phone already belongs to another person.",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.number
 
 
-class PersonEmail(models.Model):
+class PersonEmail(ContactPoint):
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="emails")
-    email = models.EmailField(max_length=254, db_index=True)  # stored lowercase
+    email = models.EmailField(max_length=254)  # stored lowercase
     type = models.CharField(max_length=10, choices=EmailType, default=EmailType.WORK)
-    is_primary = models.BooleanField(default=False)
 
-    class Meta:
-        ordering = ["-is_primary", "pk"]
+    class Meta(ContactPoint.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "email"],
+                condition=models.Q(is_alive=True),
+                name="unique_alive_email_per_company",
+                violation_error_message="E-mail already belongs to another person.",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.email

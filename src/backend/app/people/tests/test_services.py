@@ -4,7 +4,7 @@ from django.db.models import Q
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Company, Role
 from app.people import services
-from app.people.models import Person
+from app.people.models import Person, PersonEmail, PersonPhone
 from app.tags import services as tag_services
 
 pytestmark = pytest.mark.django_db
@@ -285,3 +285,48 @@ class TestDeleteRestore:
         with pytest.raises(Conflict):
             services.restore_person(Person.all_objects.get(pk=person.pk))
         assert Person.all_objects.get(pk=person.pk).is_deleted
+
+
+# ---------- DB guard (concurrent requests skip each other's pre-check) ----------
+
+
+@pytest.fixture
+def no_precheck(monkeypatch):
+    monkeypatch.setattr(services, "_check_contacts_free", lambda *a, **k: None)
+
+
+@pytest.mark.parametrize(
+    "contacts",
+    [{"phones": [{"number": "11999998888"}]}, {"emails": [{"email": "a@example.com"}]}],
+)
+def test_db_blocks_duplicate_contact_when_precheck_is_skipped(team, no_precheck, contacts):
+    services.create_person(actor=team["owner"], name="First", **contacts)
+    with pytest.raises(Conflict, match="already belongs"):
+        services.create_person(actor=team["member"], name="Second", **contacts)
+    assert Person.objects.count() == 1  # the whole create was rolled back
+
+
+def test_db_blocks_restore_when_precheck_is_skipped(team, no_precheck):
+    phones = [{"number": "11999998888"}]
+    first = services.create_person(actor=team["owner"], name="First", phones=phones)
+    services.delete_person(actor=team["owner"], person_id=first.pk)
+    services.create_person(actor=team["owner"], name="Second", phones=phones)
+    with pytest.raises(Conflict, match="already belongs"):
+        services.restore_person(Person.all_objects.get(pk=first.pk))
+    assert Person.all_objects.get(pk=first.pk).is_deleted
+
+
+def test_soft_delete_and_restore_toggle_contacts(team):
+    person = services.create_person(
+        actor=team["owner"],
+        name="P",
+        phones=[{"number": "11999998888"}],
+        emails=[{"email": "p@example.com"}],
+    )
+    services.delete_person(actor=team["owner"], person_id=person.pk)
+    assert not PersonPhone.objects.filter(is_alive=True).exists()
+    assert not PersonEmail.objects.filter(is_alive=True).exists()
+    services.restore_person(Person.all_objects.get(pk=person.pk))
+    assert PersonPhone.objects.get().is_alive
+    assert PersonEmail.objects.get().is_alive
+    assert PersonPhone.objects.get().company_id == person.company_id
