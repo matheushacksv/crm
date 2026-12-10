@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "app.people",
     "app.corporations",
     "app.deals",
+    "app.customfields",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
