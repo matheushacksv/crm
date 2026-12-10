@@ -5,12 +5,15 @@ through `Model.objects.for_tenant(actor)` / `get_for_tenant(...)`, where `actor`
 is the requester's `Membership` resolved by `companies.services.get_membership`.
 """
 
-from typing import Self, TypeVar
+from collections.abc import Collection
+from datetime import datetime
+from typing import Any, Self, TypeVar
 from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.fetch_modes import FetchMode
 from django.utils import timezone
 
 from app.common.exceptions import NotFound
@@ -77,22 +80,48 @@ class TenantModel(models.Model):
     def save(self, *args, **kwargs) -> None:
         self.validate_tenant()
         super().save(*args, **kwargs)
+        self._loaded_owner_id = self.owner_id
 
     def clean(self) -> None:
         super().clean()
         self.validate_tenant()
+
+    @classmethod
+    def from_db(
+        cls,
+        db: str | None,
+        field_names: Collection[str],
+        values: Collection[Any],
+        *,
+        fetch_mode: FetchMode | None = None,
+    ) -> Self:
+        instance = super().from_db(db, field_names, values, fetch_mode=fetch_mode)
+        instance._loaded_owner_id = instance.__dict__.get("owner_id")
+        return instance
 
     @property
     def is_deleted(self) -> bool:
         return self.deleted_at is not None
 
     def soft_delete(self) -> None:
-        self.deleted_at = timezone.now()
-        self.save(update_fields=["deleted_at", "updated_at"])
+        self._set_deleted_at(timezone.now())
 
     def restore(self) -> None:
-        self.deleted_at = None
-        self.save(update_fields=["deleted_at", "updated_at"])
+        self._set_deleted_at(None)
+
+    def _set_deleted_at(self, value: datetime | None) -> None:
+        # Direct UPDATE: deleting/restoring must not re-run validation (the owner
+        # may have left the company since the record was created).
+        now = timezone.now()
+        type(self).all_objects.filter(pk=self.pk).update(deleted_at=value, updated_at=now)
+        self.deleted_at = value
+        self.updated_at = now
+
+    def owner_changed(self) -> bool:
+        """New record, or owner reassigned since it was loaded/saved."""
+        if self._state.adding:
+            return True
+        return self.owner_id != getattr(self, "_loaded_owner_id", None)
 
     def tenant_relations(self) -> list[tuple[str, "TenantModel"]]:
         """Loaded FK targets that are themselves tenant-scoped."""
@@ -116,8 +145,11 @@ class TenantModel(models.Model):
             for name, obj in self.tenant_relations()
             if obj.company_id != self.company_id
         }
+        # Only on create / reassignment: a member who leaves keeps their old
+        # records editable until someone reassigns them.
         if (
             self.owner_id is not None
+            and self.owner_changed()
             and not Membership.objects.filter(
                 company_id=self.company_id, user_id=self.owner_id
             ).exists()

@@ -231,3 +231,44 @@ class TestSoftDelete:
         assert not Contact.objects.for_tenant(team["owner"]).exists()
         assert not Contact.objects.for_company(company).exists()
         assert Contact.all_objects.for_tenant(team["owner"]).count() == 1
+
+
+class TestOwnerWhoLeftTheCompany:
+    """A member who leaves keeps owning their records until someone reassigns them."""
+
+    @pytest.fixture
+    def orphaned(self, crm_models, team):
+        Contact, _ = crm_models
+        member = team["member"]
+        contact = Contact.objects.create(company=member.company, name="Ana", owner=member.user)
+        member.delete()
+        return Contact.objects.get(pk=contact.pk)
+
+    def test_record_can_still_be_edited(self, orphaned):
+        orphaned.name = "Ana Maria"
+        orphaned.save()
+        orphaned.full_clean()
+
+    def test_soft_delete_and_restore_still_work(self, orphaned):
+        orphaned.soft_delete()
+        assert orphaned.is_deleted
+        orphaned.restore()
+        assert not orphaned.is_deleted
+
+    def test_reassigning_to_a_non_member_is_rejected(self, orphaned, make_user):
+        orphaned.owner = make_user("outsider@example.com")
+        with pytest.raises(ValidationError) as exc:
+            orphaned.save()
+        assert "owner" in exc.value.message_dict
+
+    def test_reassigning_to_a_member_works(self, orphaned, team):
+        orphaned.owner = team["admin"].user
+        orphaned.save()
+        orphaned.refresh_from_db()
+        assert orphaned.owner_id == team["admin"].user_id
+
+    def test_soft_delete_bumps_updated_at(self, orphaned):
+        before = orphaned.updated_at
+        orphaned.soft_delete()
+        orphaned.refresh_from_db()
+        assert orphaned.updated_at > before
