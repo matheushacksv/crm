@@ -1,9 +1,10 @@
 import pytest
+from django.db.models import Q
 
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Company, Role
 from app.tags import services
-from app.tags.models import Tag
+from app.tags.models import Tag, TagEntity
 
 pytestmark = pytest.mark.django_db
 
@@ -139,3 +140,36 @@ class TestRestore:
         with pytest.raises(Conflict):
             services.restore_tag(tag)
         assert Tag.all_objects.get(pk=tag.pk).is_deleted
+
+
+class TestEntity:
+    def test_defaults_to_person(self, tag):
+        assert tag.entity == TagEntity.PERSON
+
+    def test_same_name_allowed_in_another_entity(self, team, tag):
+        other = services.create_tag(actor=team["owner"], name="vip", entity=TagEntity.CORPORATION)
+        assert other.entity == TagEntity.CORPORATION
+
+    def test_duplicate_within_entity(self, team):
+        services.create_tag(actor=team["owner"], name="Hot", entity=TagEntity.DEAL)
+        with pytest.raises(Conflict):
+            services.create_tag(actor=team["owner"], name="hot", entity=TagEntity.DEAL)
+
+    def test_invalid_entity(self, team):
+        with pytest.raises(InvalidData, match="Invalid tag entity"):
+            services.create_tag(actor=team["owner"], name="x", entity="planet")
+
+    def test_rename_checks_only_its_entity(self, team, tag):
+        deal = services.create_tag(actor=team["owner"], name="Deal tag", entity=TagEntity.DEAL)
+        renamed = services.update_tag(actor=team["owner"], tag_id=deal.pk, name="VIP")
+        assert renamed.name == "VIP"
+
+    def test_restore_checks_only_its_entity(self, team, tag):
+        services.delete_tag(actor=team["owner"], tag_id=tag.pk)
+        services.create_tag(actor=team["owner"], name="VIP", entity=TagEntity.CORPORATION)
+        services.restore_tag(Tag.all_objects.get(pk=tag.pk))
+        assert Tag.objects.filter(pk=tag.pk).exists()
+
+    def test_list_filter(self, team, tag):
+        services.create_tag(actor=team["owner"], name="C", entity=TagEntity.CORPORATION)
+        assert list(services.list_tags(team["member"], filters=Q(entity="person"))) == [tag]

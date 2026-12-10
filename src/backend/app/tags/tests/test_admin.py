@@ -68,12 +68,12 @@ def test_restore_name_clash_is_reported(admin_client, team, tag):
 
 
 def test_add_tag(admin_client, company):
-    data = {"company": company.pk, "name": "New", "color": "#123456"}
+    data = {"company": company.pk, "name": "New", "color": "#123456", "entity": "person"}
     assert admin_client.post(url("add"), data).status_code == 302
     assert Tag.objects.get(name="New").owner is None
 
 
 def test_duplicate_name_is_rejected_by_form(admin_client, tag):
-    data = {"company": tag.company_id, "name": "vip", "color": "#123456"}
+    data = {"company": tag.company_id, "name": "vip", "color": "#123456", "entity": "person"}
     assert admin_client.post(url("add"), data).status_code == 200
     assert Tag.objects.count() == 1
