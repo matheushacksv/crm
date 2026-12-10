@@ -318,3 +318,29 @@ class TestReorder:
             assert response.status_code == 422, ids
         response = as_("owner").put(order_url(company, pipeline), {}, content_type=JSON)
         assert response.status_code == 422
+
+
+class TestDeleteGuardedByDeals:
+    @pytest.fixture
+    def deal_in_first_stage(self, team, pipeline, stages):
+        from app.deals import services as deal_services
+        from app.people import services as people_services
+
+        person = people_services.create_person(actor=team["owner"], name="Ann")
+        return deal_services.create_deal(
+            actor=team["owner"],
+            name="Big deal",
+            pipeline_id=pipeline.pk,
+            stage_id=stages[0].pk,
+            person_id=person.pk,
+        )
+
+    def test_stage_with_deals_is_409(self, as_, company, pipeline, stages, deal_in_first_stage):
+        response = as_("owner").delete(stage_url(company, pipeline, stages[0]))
+        assert response.status_code == 409
+        assert response.json() == {"detail": "This stage has deals. Move or delete them first."}
+
+    def test_pipeline_with_deals_is_409(self, as_, company, pipeline, deal_in_first_stage):
+        response = as_("owner").delete(f"/api/companies/{company.pk}/pipelines/{pipeline.pk}")
+        assert response.status_code == 409
+        assert response.json() == {"detail": "This pipeline has deals. Move or delete them first."}
