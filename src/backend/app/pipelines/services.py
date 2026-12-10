@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
 from app.common.exceptions import Conflict, InvalidData, NotAllowed, NotFound
@@ -53,9 +53,13 @@ def _name_taken(actor: Membership, name: str, *, exclude_id: int | None = None) 
     return taken.exists()
 
 
+def _find_pipeline(actor: Membership, pipeline_id: int) -> Pipeline:
+    return get_for_tenant(Pipeline, actor, pipeline_id)
+
+
 def _lock_pipeline(actor: Membership, pipeline_id: int) -> Pipeline:
     """Fetch the pipeline locking its row (serializes position changes)."""
-    get_for_tenant(Pipeline, actor, pipeline_id)  # NotFound for other tenants / deleted
+    _find_pipeline(actor, pipeline_id)  # NotFound for other tenants / deleted
     return Pipeline.objects.for_tenant(actor).select_for_update().get(pk=pipeline_id)
 
 
@@ -85,11 +89,17 @@ def _renumber(stages: Sequence[Stage]) -> None:
 
 
 def list_pipelines(actor: Membership) -> QuerySet[Pipeline]:
-    return Pipeline.objects.for_tenant(actor)
+    """Pipelines with their alive stages prefetched (no N+1 when serialized)."""
+    stages = Prefetch("stages", queryset=Stage.objects.order_by("position", "pk"))
+    return Pipeline.objects.for_tenant(actor).prefetch_related(stages)
 
 
 def get_pipeline(actor: Membership, pipeline_id: int) -> Pipeline:
-    return get_for_tenant(Pipeline, actor, pipeline_id)
+    pipeline = list_pipelines(actor).filter(pk=pipeline_id).first()
+    if pipeline is None:
+        # Same error as get_for_tenant: other tenants / deleted look identical.
+        raise NotFound("Pipeline not found.")
+    return pipeline
 
 
 @transaction.atomic
@@ -116,7 +126,7 @@ def create_pipeline(*, actor: Membership, name: str, stages: Sequence[str]) -> P
 def update_pipeline(*, actor: Membership, pipeline_id: int, name: str) -> Pipeline:
     _require_manager(actor)
     name = _clean_name(name, what="pipeline")
-    pipeline = get_pipeline(actor, pipeline_id)
+    pipeline = _find_pipeline(actor, pipeline_id)
     if _name_taken(actor, name, exclude_id=pipeline.pk):
         raise Conflict(DUPLICATE_NAME)
     pipeline.name = name
@@ -130,7 +140,7 @@ def update_pipeline(*, actor: Membership, pipeline_id: int, name: str) -> Pipeli
 
 def delete_pipeline(*, actor: Membership, pipeline_id: int) -> None:
     _require_manager(actor)
-    soft_delete_pipeline(get_pipeline(actor, pipeline_id))
+    soft_delete_pipeline(_find_pipeline(actor, pipeline_id))
 
 
 @transaction.atomic
@@ -168,12 +178,12 @@ def restore_pipeline(pipeline: Pipeline) -> None:
 
 
 def list_stages(actor: Membership, pipeline_id: int) -> QuerySet[Stage]:
-    pipeline = get_pipeline(actor, pipeline_id)
+    pipeline = _find_pipeline(actor, pipeline_id)
     return _alive_stages(actor, pipeline)
 
 
 def get_stage(actor: Membership, pipeline_id: int, stage_id: int) -> Stage:
-    pipeline = get_pipeline(actor, pipeline_id)
+    pipeline = _find_pipeline(actor, pipeline_id)
     stage = get_for_tenant(Stage, actor, stage_id)
     if stage.pipeline_id != pipeline.pk:
         raise NotFound("Stage not found.")
