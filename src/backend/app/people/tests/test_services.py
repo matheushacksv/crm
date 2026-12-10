@@ -330,3 +330,9 @@ def test_soft_delete_and_restore_toggle_contacts(team):
     assert PersonPhone.objects.get().is_alive
     assert PersonEmail.objects.get().is_alive
     assert PersonPhone.objects.get().company_id == person.company_id
+
+
+def test_only_person_tags_are_accepted(team):
+    corp_tag = tag_services.create_tag(actor=team["owner"], name="Big", entity="corporation")
+    with pytest.raises(InvalidData, match=f"Unknown tag ids: {corp_tag.pk}"):
+        services.create_person(actor=team["owner"], name="P", tag_ids=[corp_tag.pk])

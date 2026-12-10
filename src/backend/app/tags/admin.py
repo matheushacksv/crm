@@ -9,7 +9,7 @@ from app.tags.models import Tag
 class TagForm(forms.ModelForm):
     class Meta:
         model = Tag
-        fields = ("company", "name", "color")
+        fields = ("company", "entity", "name", "color")
 
     def _get_validation_exclusions(self):
         # Keep `deleted_at` checked: the unique-name constraint is conditional on it.
@@ -19,9 +19,9 @@ class TagForm(forms.ModelForm):
 
 @admin.register(Tag)
 class TagAdmin(SoftDeleteAdmin):
-    list_display = ("name", "color", "company", "created_at", "deleted_at")
+    list_display = ("name", "entity", "color", "company", "created_at", "deleted_at")
     search_fields = ("name", "company__name")
-    list_filter = ("company", DeletedFilter)
+    list_filter = ("company", "entity", DeletedFilter)
     list_select_related = ("company",)
     readonly_fields = ("created_at", "updated_at", "deleted_at")
     form = TagForm

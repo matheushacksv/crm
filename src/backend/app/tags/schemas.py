@@ -1,8 +1,11 @@
 from datetime import datetime
 from typing import Annotated
 
-from ninja import Schema
+from ninja import FilterLookup, Schema
 from pydantic import StringConstraints, model_validator
+
+from app.common.filters import TenantFilter
+from app.tags.models import TagEntity
 
 TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 TagColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
@@ -11,6 +14,7 @@ TagColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
 class TagIn(Schema):
     name: TagName
     color: TagColor = "#808080"
+    entity: TagEntity = TagEntity.PERSON
 
 
 class TagPatch(Schema):
@@ -31,5 +35,10 @@ class TagOut(Schema):
     id: int
     name: str
     color: str
+    entity: str
     created_at: datetime
     updated_at: datetime
+
+
+class TagFilter(TenantFilter):
+    entity: Annotated[TagEntity | None, FilterLookup("entity")] = None
