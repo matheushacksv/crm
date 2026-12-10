@@ -148,11 +148,20 @@ Strict hierarchy: **owner (3) > admin (2) > member (1)**.
 7. Tests: models, services (tenant isolation + permissions), HTTP endpoints, admin.
 8. Run every quality gate.
 
+## Frontend (`src/frontend`)
+- **Nuxt 4 SPA** (`ssr: false`) + **Nuxt UI v4** (Tailwind 4), TypeScript. **bun** only (`bun install`, `bun add`, `bun run …`), never npm/pnpm/yarn. Details in `src/frontend/README.md`.
+- UI text in **Brazilian Portuguese**; code, identifiers and comments in English.
+- API base: `runtimeConfig.public.apiBase` (env `NUXT_PUBLIC_API_BASE`, default `http://localhost:8000/api`). The backend must list the frontend origin in `CORS_ALLOWED_ORIGINS`.
+- **Always call the API through `useApi()`** (the single client provided by `plugins/api.ts`). Never create another client: refresh tokens rotate, and the single-flight refresh only works if every request shares the same client. Error text for the UI: `apiErrorMessage(error)`.
+- Auth: `useAuth()` (login, logout, user); tokens in cookies (`crm_access`, `crm_refresh`); `middleware/auth.global.ts` guards every page except `/login`. Post-login redirects go through `safeRedirect` (no open redirects).
+- Gates (from `src/frontend`, same as the CI `frontend` job): `bun run lint`, `bun run typecheck`, `bun run test` (Vitest + `@nuxt/test-utils`), `bun run build`. Logic in `app/utils` is plain TS and unit-tested; pages get component tests (`mountSuspended`).
+- TypeScript is pinned `~6.0` until typescript-eslint supports 7.
+
 ## Docker and CI
 - Multi-stage `Dockerfile`; build context is the **repo root** (`docker build -f src/backend/Dockerfile .`). The builder stage uses a pinned uv with cache mounts and prunes the venv (only `pt_BR` / `en` locales, no `tests` dirs). Runtime runs as non-root `django`, with a healthcheck via `wget` on `/api/health`.
   - **Don't prune `django/test`** from the venv: Ninja imports `django.test` at runtime.
   - Keep the image lean: don't add system packages without a real need.
-- CI (GitHub Actions): `lint` (ruff + mypy), `test` (Postgres 19 + missing-migrations check + pytest), `docker` (build + `manage.py check --deploy` smoke test with a production-like env).
+- CI (GitHub Actions): `frontend` (bun: lint, typecheck, test, build), `lint` (ruff + mypy), `test` (Postgres 19 + missing-migrations check + pytest), `docker` (build + `manage.py check --deploy` smoke test with a production-like env).
 
 ## Don't
 - Don't put `role` on `User`, or create a direct User↔Company M2M without `Membership`.

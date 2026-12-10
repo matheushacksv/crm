@@ -76,6 +76,25 @@ jobs:
           path: coverage.xml
           retention-days: 7
 
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Tests
+        run: bun run test
+      - name: Build
+        run: bun run build
+
   docker:
     name: Docker build
     runs-on: ubuntu-latest
