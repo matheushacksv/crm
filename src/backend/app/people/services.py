@@ -110,24 +110,20 @@ def _clean_rows(
 def _check_contacts_free(
     company_id: UUID, phones: Sequence[str], emails: Sequence[str], *, person: Person | None
 ) -> None:
-    # shortcut: duplicate check is app-level (no DB constraint), races can slip through;
-    # add a constraint if it matters.
-    exclude_id = person.pk if person else None
+    """Friendly pre-check naming the taken value; the DB constraints are the real guard."""
+    exclude = Q(person_id=person.pk) if person else Q()
+    alive = {"company_id": company_id, "is_alive": True}
     taken = (
-        PersonPhone.objects.filter(
-            person__company_id=company_id, person__deleted_at__isnull=True, number__in=phones
-        )
-        .exclude(Q(person_id=exclude_id))
+        PersonPhone.objects.filter(number__in=phones, **alive)
+        .exclude(exclude)
         .values_list("number", flat=True)
         .first()
     )
     if taken:
         raise Conflict(f"Phone already belongs to another person: {taken}.")
     taken = (
-        PersonEmail.objects.filter(
-            person__company_id=company_id, person__deleted_at__isnull=True, email__in=emails
-        )
-        .exclude(Q(person_id=exclude_id))
+        PersonEmail.objects.filter(email__in=emails, **alive)
+        .exclude(exclude)
         .values_list("email", flat=True)
         .first()
     )
@@ -135,17 +131,31 @@ def _check_contacts_free(
         raise Conflict(f"E-mail already belongs to another person: {taken}.")
 
 
+def _contacts_conflict() -> Conflict:
+    # A concurrent request took a value between the pre-check and the write.
+    return Conflict("Phone or e-mail already belongs to another person.")
+
+
 def _replace_contacts(person: Person, phones, emails) -> None:
-    if phones is not None:
-        person.phones.all().delete()
-        PersonPhone.objects.bulk_create(
-            PersonPhone(person=person, number=p.pop("number"), **p) for p in phones
-        )
-    if emails is not None:
-        person.emails.all().delete()
-        PersonEmail.objects.bulk_create(
-            PersonEmail(person=person, email=e.pop("email"), **e) for e in emails
-        )
+    try:
+        with transaction.atomic():
+            if phones is not None:
+                person.phones.all().delete()
+                PersonPhone.objects.bulk_create(
+                    PersonPhone(person=person, company_id=person.company_id, **p) for p in phones
+                )
+            if emails is not None:
+                person.emails.all().delete()
+                PersonEmail.objects.bulk_create(
+                    PersonEmail(person=person, company_id=person.company_id, **e) for e in emails
+                )
+    except IntegrityError:
+        raise _contacts_conflict() from None
+
+
+def _set_contacts_alive(person: Person, alive: bool) -> None:
+    PersonPhone.objects.filter(person=person).update(is_alive=alive)
+    PersonEmail.objects.filter(person=person).update(is_alive=alive)
 
 
 def _queryset(actor: Membership) -> QuerySet[Person]:
@@ -247,11 +257,15 @@ def delete_person(*, actor: Membership, person_id: int) -> None:
     soft_delete_person(get_person(actor, person_id))
 
 
+@transaction.atomic
 def soft_delete_person(person: Person) -> None:
-    """Staff-level (no actor): used by the API and the admin."""
+    """Staff-level (no actor): used by the API and the admin. Frees the person's
+    phones/e-mails for other people."""
     person.soft_delete()
+    _set_contacts_alive(person, False)
 
 
+@transaction.atomic
 def restore_person(person: Person) -> None:
     """Staff-level: bring a deleted person back unless CPF/phones/e-mails were reused."""
     if person.deleted_at is not None:
@@ -263,4 +277,9 @@ def restore_person(person: Person) -> None:
             [e.email for e in person.emails.all()],
             person=person,
         )
+    try:
+        with transaction.atomic():
+            _set_contacts_alive(person, True)
+    except IntegrityError:
+        raise _contacts_conflict() from None
     person.restore()
