@@ -8,8 +8,10 @@ is the requester's `Membership` resolved by `companies.services.get_membership`.
 from typing import Self, TypeVar
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 from app.common.exceptions import NotFound
 from app.companies.models import Company, Membership
@@ -25,15 +27,49 @@ class TenantQuerySet(models.QuerySet[T]):
     def for_tenant(self, actor: Membership) -> Self:
         return self.filter(company_id=actor.company_id)
 
+    def alive(self) -> Self:
+        return self.filter(deleted_at__isnull=True)
+
+    def deleted(self) -> Self:
+        return self.filter(deleted_at__isnull=False)
+
+    def soft_delete(self) -> int:
+        """Mark every row in the queryset as deleted; returns the row count."""
+        return self.update(deleted_at=timezone.now())
+
+
+class TenantManager(models.Manager[T]):
+    """Default manager: soft-deleted rows are hidden."""
+
+    def get_queryset(self) -> TenantQuerySet[T]:
+        return TenantQuerySet(self.model, using=self._db).alive()
+
+    def for_company(self, company: Company | UUID) -> TenantQuerySet[T]:
+        return self.get_queryset().for_company(company)
+
+    def for_tenant(self, actor: Membership) -> TenantQuerySet[T]:
+        return self.get_queryset().for_tenant(actor)
+
 
 class TenantModel(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Nullable on purpose: the record survives when the user account is deleted.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     company_id: UUID
+    owner_id: int | None
 
-    objects = TenantQuerySet.as_manager()
+    objects = TenantManager()  # alive rows only
+    all_objects = TenantQuerySet.as_manager()  # includes soft-deleted rows
 
     class Meta:
         abstract = True
@@ -45,6 +81,18 @@ class TenantModel(models.Model):
     def clean(self) -> None:
         super().clean()
         self.validate_tenant()
+
+    @property
+    def is_deleted(self) -> bool:
+        return self.deleted_at is not None
+
+    def soft_delete(self) -> None:
+        self.deleted_at = timezone.now()
+        self.save(update_fields=["deleted_at", "updated_at"])
+
+    def restore(self) -> None:
+        self.deleted_at = None
+        self.save(update_fields=["deleted_at", "updated_at"])
 
     def tenant_relations(self) -> list[tuple[str, "TenantModel"]]:
         """Loaded FK targets that are themselves tenant-scoped."""
@@ -62,12 +110,19 @@ class TenantModel(models.Model):
 
     def validate_tenant(self) -> None:
         """Forbid pointing at another company's record (e.g. a deal whose
-        contact belongs to a different tenant)."""
+        contact belongs to a different tenant) and owners outside the company."""
         errors = {
             name: "Belongs to a different company."
             for name, obj in self.tenant_relations()
             if obj.company_id != self.company_id
         }
+        if (
+            self.owner_id is not None
+            and not Membership.objects.filter(
+                company_id=self.company_id, user_id=self.owner_id
+            ).exists()
+        ):
+            errors["owner"] = "Owner must be a member of this company."
         if errors:
             raise ValidationError(errors)
 

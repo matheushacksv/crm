@@ -96,9 +96,11 @@ Rules:
 - **`Company` is the tenant.** Shared schema, isolation by a `company` FK. UUID primary key. Deletion is soft (`is_active=False`).
 - **`User` is a global identity** with no role. The role lives on **`Membership`** (user + company + role), unique per pair.
 - Tenant resolution on every request: `companies.services.get_membership(user, company_id)` → the user's `Membership` (the "actor"). **Non-members get 404, never 403** (don't reveal the company exists).
-- **Every new CRM model inherits `TenantModel`** (`app/companies/tenancy.py`). It provides `company`, `created_at`, `updated_at`, and:
+- **Every new CRM model inherits `TenantModel`** (`app/companies/tenancy.py`). It provides `company`, `created_at`, `updated_at`, `owner` and `deleted_at`, and:
   - **always** read via `Model.objects.for_tenant(actor)` or `get_for_tenant(Model, actor, pk)`. Never `Model.objects.get(pk=...)` on tenant data;
-  - `save()` / `full_clean()` reject FKs that point to another company's records. Don't bypass this with unvalidated `QuerySet.update()` / `bulk_create`.
+  - `save()` / `full_clean()` reject FKs that point to another company's records. Don't bypass this with unvalidated `QuerySet.update()` / `bulk_create`;
+  - `owner` (nullable, `SET_NULL`) must be a member of the record's company; services default it to `actor.user` on create;
+  - soft delete: `objects` hides deleted rows, `all_objects` includes them; use `soft_delete()` / `restore()` (also on querysets: `alive()`, `deleted()`, `soft_delete()`). API DELETE endpoints of CRM entities soft delete.
 - Inactive users and inactive companies drop out of `Membership.objects.active()`. `ninja_jwt` rejects tokens of inactive users.
 
 ## Roles and hierarchy (`app/companies/models.py`)
