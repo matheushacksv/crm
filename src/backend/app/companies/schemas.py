@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from ninja import Schema
+from ninja import FilterSchema, Schema
 from pydantic import StringConstraints
 
 from app.companies.models import Membership, Role
@@ -51,6 +51,10 @@ MemberEmail = Annotated[
 class MemberIn(Schema):
     email: MemberEmail
     role: Role = Role.MEMBER
+
+
+class MemberFilter(FilterSchema):
+    role: Role | None = None
 
 
 class MemberRoleIn(Schema):
