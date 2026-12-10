@@ -20,7 +20,7 @@ from app.companies.models import Membership
 from app.people.cpf import is_valid_cpf
 from app.people.models import EmailType, Person, PersonEmail, PersonPhone, PhoneType
 from app.people.phones import normalize_phone
-from app.tags.models import Tag
+from app.tags.models import Tag, TagEntity
 
 DUPLICATE_CPF = "A person with this CPF already exists."
 PERSON_FIELDS = frozenset({"name", "cpf", "owner_id", "tag_ids", "phones", "emails"})
@@ -56,7 +56,8 @@ def _check_owner(actor: Membership, owner_id: int | None) -> None:
 
 def _check_tags(actor: Membership, tag_ids: Iterable[int]) -> list[int]:
     ids = set(tag_ids)
-    found = set(Tag.objects.for_tenant(actor).filter(pk__in=ids).values_list("pk", flat=True))
+    person_tags = Tag.objects.for_tenant(actor).filter(entity=TagEntity.PERSON, pk__in=ids)
+    found = set(person_tags.values_list("pk", flat=True))
     if ids - found:
         raise InvalidData(f"Unknown tag ids: {', '.join(map(str, sorted(ids - found)))}.")
     return sorted(ids)

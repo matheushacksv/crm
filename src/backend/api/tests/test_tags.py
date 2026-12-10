@@ -8,7 +8,7 @@ pytestmark = pytest.mark.django_db
 
 JSON = "application/json"
 ALL_ROLES = ["owner", "admin", "member"]
-SHAPE = {"id", "name", "color", "created_at", "updated_at"}
+SHAPE = {"id", "name", "color", "entity", "created_at", "updated_at"}
 
 
 def list_url(company) -> str:
@@ -163,3 +163,18 @@ class TestDetailUpdateDelete:
         assert client.delete(detail_url(company, tag)).status_code == 204
         assert client.get(detail_url(company, tag)).status_code == 404
         assert client.get(list_url(company)).json()["count"] == 0
+
+
+def test_entity_create_filter_and_shape(team, as_):
+    company = team["owner"].company
+    client = as_("member")
+    created = client.post(
+        list_url(company), {"name": "Big", "entity": "corporation"}, "application/json"
+    )
+    assert created.status_code == 201
+    assert created.json()["entity"] == "corporation"
+    client.post(list_url(company), {"name": "Big"}, "application/json")
+    rows = client.get(list_url(company), {"entity": "corporation"}).json()["results"]
+    assert [(r["name"], r["entity"]) for r in rows] == [("Big", "corporation")]
+    bad = client.post(list_url(company), {"name": "x", "entity": "planet"}, "application/json")
+    assert bad.status_code == 422
