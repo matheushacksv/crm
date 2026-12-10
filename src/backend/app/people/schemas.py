@@ -4,8 +4,8 @@ from typing import Annotated
 from ninja import FilterLookup, Schema
 from pydantic import Field, StringConstraints, model_validator
 
+from app.common.contacts import EmailType, PhoneType
 from app.common.filters import TenantFilter
-from app.people.models import EmailType, PhoneType
 
 PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 Cpf = Annotated[str, StringConstraints(max_length=14)]

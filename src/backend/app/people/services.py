@@ -6,20 +6,19 @@ permissions will be added in a later PR. All reads go through
 """
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 from uuid import UUID
 
-from django.core.exceptions import ValidationError
-from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Q, QuerySet
 
+from app.common import contacts
+from app.common.contacts import EmailType, PhoneType
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Membership
 from app.people.cpf import is_valid_cpf
-from app.people.models import EmailType, Person, PersonEmail, PersonPhone, PhoneType
-from app.people.phones import normalize_phone
+from app.people.models import Person, PersonEmail, PersonPhone
 from app.tags.models import Tag
 
 DUPLICATE_CPF = "A person with this CPF already exists."
@@ -62,100 +61,35 @@ def _check_tags(actor: Membership, tag_ids: Iterable[int]) -> list[int]:
     return sorted(ids)
 
 
-def _clean_phone(value: str) -> str:
-    try:
-        return normalize_phone(value)
-    except ValueError:
-        raise InvalidData(f"Invalid phone number: {value}.") from None
-
-
-def _clean_email(value: str) -> str:
-    value = value.strip().lower()
-    try:
-        validate_email(value)
-    except ValidationError:
-        raise InvalidData(f"Invalid e-mail: {value}.") from None
-    return value
-
-
-def _clean_rows(
-    rows: Iterable[dict[str, Any]],
-    key: str,
-    clean: Callable[[str], str],
-    choices: type[PhoneType] | type[EmailType],
-) -> list[dict[str, Any]]:
-    """Normalize phone/e-mail rows; enforce uniqueness and one primary."""
-    cleaned = [
-        {
-            key: clean(row[key]),
-            "type": row.get("type") or choices.values[0],
-            "is_primary": bool(row.get("is_primary", False)),
-        }
-        for row in rows
-    ]
-    values = [row[key] for row in cleaned]
-    if len(values) != len(set(values)):
-        raise InvalidData(f"Duplicate {key} in the payload.")
-    bad = {str(row["type"]) for row in cleaned} - set(choices.values)
-    if bad:
-        raise InvalidData(f"Invalid {key} type: {', '.join(sorted(bad))}.")
-    primaries = [row for row in cleaned if row["is_primary"]]
-    if len(primaries) > 1:
-        raise InvalidData(f"Only one {key} can be primary.")
-    if cleaned and not primaries:
-        cleaned[0]["is_primary"] = True
-    return cleaned
-
-
 def _check_contacts_free(
     company_id: UUID, phones: Sequence[str], emails: Sequence[str], *, person: Person | None
 ) -> None:
-    """Friendly pre-check naming the taken value; the DB constraints are the real guard."""
-    exclude = Q(person_id=person.pk) if person else Q()
-    alive = {"company_id": company_id, "is_alive": True}
-    taken = (
-        PersonPhone.objects.filter(number__in=phones, **alive)
-        .exclude(exclude)
-        .values_list("number", flat=True)
-        .first()
+    contacts.check_contacts_free(
+        company_id,
+        phones,
+        emails,
+        phone_model=PersonPhone,
+        email_model=PersonEmail,
+        owner_field="person",
+        owner_pk=person.pk if person else None,
     )
-    if taken:
-        raise Conflict(f"Phone already belongs to another person: {taken}.")
-    taken = (
-        PersonEmail.objects.filter(email__in=emails, **alive)
-        .exclude(exclude)
-        .values_list("email", flat=True)
-        .first()
-    )
-    if taken:
-        raise Conflict(f"E-mail already belongs to another person: {taken}.")
-
-
-def _contacts_conflict() -> Conflict:
-    # A concurrent request took a value between the pre-check and the write.
-    return Conflict("Phone or e-mail already belongs to another person.")
 
 
 def _replace_contacts(person: Person, phones, emails) -> None:
-    try:
-        with transaction.atomic():
-            if phones is not None:
-                person.phones.all().delete()
-                PersonPhone.objects.bulk_create(
-                    PersonPhone(person=person, company_id=person.company_id, **p) for p in phones
-                )
-            if emails is not None:
-                person.emails.all().delete()
-                PersonEmail.objects.bulk_create(
-                    PersonEmail(person=person, company_id=person.company_id, **e) for e in emails
-                )
-    except IntegrityError:
-        raise _contacts_conflict() from None
+    contacts.replace_contacts(
+        person,
+        phones,
+        emails,
+        phone_model=PersonPhone,
+        email_model=PersonEmail,
+        owner_field="person",
+    )
 
 
 def _set_contacts_alive(person: Person, alive: bool) -> None:
-    PersonPhone.objects.filter(person=person).update(is_alive=alive)
-    PersonEmail.objects.filter(person=person).update(is_alive=alive)
+    contacts.set_contacts_alive(
+        person, alive, phone_model=PersonPhone, email_model=PersonEmail, owner_field="person"
+    )
 
 
 def _queryset(actor: Membership) -> QuerySet[Person]:
@@ -206,8 +140,8 @@ def create_person(
     owner_id = owner_id if owner_id is not None else actor.user_id
     _check_owner(actor, owner_id)
     tags = _check_tags(actor, tag_ids)
-    phone_rows = _clean_rows(phones, "number", _clean_phone, PhoneType)
-    email_rows = _clean_rows(emails, "email", _clean_email, EmailType)
+    phone_rows = contacts.clean_rows(phones, "number", contacts.clean_phone, PhoneType)
+    email_rows = contacts.clean_rows(emails, "email", contacts.clean_email, EmailType)
     _check_contacts_free(
         actor.company_id,
         [p["number"] for p in phone_rows],
@@ -239,9 +173,9 @@ def update_person(*, actor: Membership, person_id: int, **fields: Any) -> Person
     tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
     phones = emails = None
     if "phones" in fields:
-        phones = _clean_rows(fields["phones"], "number", _clean_phone, PhoneType)
+        phones = contacts.clean_rows(fields["phones"], "number", contacts.clean_phone, PhoneType)
     if "emails" in fields:
-        emails = _clean_rows(fields["emails"], "email", _clean_email, EmailType)
+        emails = contacts.clean_rows(fields["emails"], "email", contacts.clean_email, EmailType)
     _check_contacts_free(
         person.company_id,
         [p["number"] for p in phones or []],
@@ -283,5 +217,5 @@ def restore_person(person: Person) -> None:
         with transaction.atomic():
             _set_contacts_alive(person, True)
     except IntegrityError:
-        raise _contacts_conflict() from None
+        raise contacts.contacts_conflict() from None
     person.restore()
