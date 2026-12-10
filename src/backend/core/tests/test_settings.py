@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from django.test import Client, override_settings
 
-from core.env import mailers_setting, security_settings
+from core.env import cors_allowed_origins, mailers_setting, security_settings
 
 MANAGE_PY = Path(__file__).resolve().parents[2] / "manage.py"
 
@@ -142,3 +142,19 @@ def test_check_deploy_passes_with_production_env():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_cors_origins_default_to_the_dev_frontend_in_debug():
+    assert cors_allowed_origins(True, make_env()) == [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+
+
+def test_cors_origins_default_to_none_in_production():
+    assert cors_allowed_origins(False, make_env()) == []
+
+
+def test_cors_origins_from_env():
+    env = make_env({"CORS_ALLOWED_ORIGINS": "https://app.example.com,https://b.example.com"})
+    assert cors_allowed_origins(False, env) == ["https://app.example.com", "https://b.example.com"]

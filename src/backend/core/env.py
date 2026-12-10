@@ -47,3 +47,13 @@ def mailers_setting(debug: bool, env: Env) -> dict[str, dict[str, Any]]:
             },
         },
     }
+
+
+DEV_FRONTEND_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
+
+
+def cors_allowed_origins(debug: bool, env: Env) -> list[str]:
+    """Origins allowed to call the API: the local Nuxt dev server in development,
+    nothing in production unless ``CORS_ALLOWED_ORIGINS`` lists them."""
+    default = DEV_FRONTEND_ORIGINS if debug else ""
+    return list(env("CORS_ALLOWED_ORIGINS", default=default, cast=Csv()))

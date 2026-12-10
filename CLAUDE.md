@@ -167,12 +167,12 @@ Strict hierarchy: **owner (3) > admin (2) > member (1)**.
 - **Settings** (`core/settings.py`, env-driven helpers in `core/env.py`): secure by default when `DEBUG=False`: SSL redirect (except `/api/health*`), HSTS (preload opt-in), secure cookies, `CSRF_TRUSTED_ORIGINS`, SMTP mailer (`EMAIL_BACKEND_KIND`). The proxy **must** set `X-Forwarded-Proto`. CI runs `check --deploy --fail-level WARNING`. Tests run with `DEBUG=False` in CI; the `_no_ssl_redirect` autouse fixture keeps the test client on plain HTTP.
 - **JWT**: access 15 min, refresh 7 days, rotation + blacklist (`ninja_jwt.token_blacklist`), logout at `POST /api/token/blacklist`. Password change and user deactivation call `accounts.services.revoke_refresh_tokens`.
 - **Throttling** (`api/throttling.py`): per client IP, login + refresh 10/min, sign-up 5/hour (env `THROTTLE_*`). `IPRateThrottle` is thread-safe (gunicorn runs `--threads`): keep per-request state out of `self`. Behind a proxy set `THROTTLE_NUM_PROXIES`.
+- **CORS** (`django-cors-headers`, first middleware): only `/api/` is exposed, Bearer auth so no credentials. Origins from `CORS_ALLOWED_ORIGINS` (default with `DEBUG=True`: the Nuxt dev server `http://localhost:3000`; production: none unless set).
 - **Health**: `/api/health` is readiness (checks the DB, 503 when down; used by the Docker HEALTHCHECK), `/api/health/live` is liveness (no DB).
 - **Dependencies**: `django-ninja` is pinned `<1.8` until ninja-extra supports it (1.8 breaks `/api/docs`; `api/tests/test_docs.py` guards it).
 
 ## Known gaps (before production)
 - Throttling uses `LocMemCache` (per process): switch to a shared cache (Redis/DB) before running several workers/instances.
 - Changing a password from the Django admin doesn't revoke refresh tokens (only the API service does).
-- CORS once there's a frontend.
 - Structured logging and error monitoring.
 - E-mail invites (today only existing users can be added), password reset, i18n of messages, audit log.
