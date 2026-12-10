@@ -1,0 +1,35 @@
+from datetime import datetime
+from typing import Annotated
+
+from ninja import Schema
+from pydantic import StringConstraints, model_validator
+
+TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+TagColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
+
+
+class TagIn(Schema):
+    name: TagName
+    color: TagColor = "#808080"
+
+
+class TagPatch(Schema):
+    """Send only what changes."""
+
+    name: TagName | None = None
+    color: TagColor | None = None
+
+    @model_validator(mode="after")
+    def _reject_null(self) -> "TagPatch":
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
+
+class TagOut(Schema):
+    id: int
+    name: str
+    color: str
+    created_at: datetime
+    updated_at: datetime

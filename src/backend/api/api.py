@@ -6,6 +6,7 @@ from ninja_jwt.controller import NinjaJWTDefaultController
 from api.endpoints.companies import CompanyController
 from api.endpoints.health import HealthController
 from api.endpoints.pipelines import PipelineController
+from api.endpoints.tags import TagController
 from api.endpoints.users import UserController
 from app.common.exceptions import ServiceError
 
@@ -17,6 +18,7 @@ api.register_controllers(
     UserController,
     CompanyController,
     PipelineController,
+    TagController,
 )
 
 
