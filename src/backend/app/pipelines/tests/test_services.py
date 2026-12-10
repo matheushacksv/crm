@@ -442,3 +442,19 @@ class TestStaffServices:
         services.soft_delete_pipeline(pipeline)
         with pytest.raises(Conflict, match="Restore the pipeline first"):
             services.restore_stage(Stage.all_objects.get(pk=stages[0].pk))
+
+
+class TestCreateDefaultPipeline:
+    def test_seeds_sales_pipeline_with_ordered_stages(self, company):
+        pipeline = services.create_default_pipeline(company)
+        assert pipeline.company == company
+        assert pipeline.name == services.DEFAULT_PIPELINE_NAME
+        stages = list(Stage.objects.filter(pipeline=pipeline).order_by("position"))
+        assert [(s.name, s.probability) for s in stages] == list(services.DEFAULT_STAGES)
+        assert [s.position for s in stages] == list(range(len(services.DEFAULT_STAGES)))
+        assert all(s.company == company for s in stages)
+
+    def test_is_visible_to_the_tenant_only(self, team, outsider):
+        services.create_default_pipeline(team["owner"].company)
+        assert services.list_pipelines(team["member"]).count() == 1
+        assert not services.list_pipelines(outsider).exists()

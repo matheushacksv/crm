@@ -6,6 +6,7 @@ from django.forms.models import BaseInlineFormSet
 
 from app.companies import services
 from app.companies.models import Company, Membership, Role
+from app.pipelines.services import create_default_pipeline
 
 OWNER_LOCKED = (
     "The account owner can only be changed by transferring ownership on the company page."
@@ -99,6 +100,11 @@ class CompanyAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         # Hard delete would cascade over the tenant's whole CRM: soft delete only.
         return False
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if not change:
+            create_default_pipeline(obj)
 
     def save_formset(self, request, form, formset, change):
         instances = formset.save(commit=False)

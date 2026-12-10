@@ -94,6 +94,7 @@ Rules:
 
 ## Multi-tenancy (critical — cross-tenant data leaks are the worst possible bug)
 - **`Company` is the tenant.** Shared schema, isolation by a `company` FK. UUID primary key. Deletion is soft (`is_active=False`).
+- **Every company has a funnel.** `create_company` (and the admin add page) seed a default pipeline through `pipelines.services.create_default_pipeline`. Code may assume a company has at least one pipeline, and a pipeline always has at least one stage.
 - **`User` is a global identity** with no role. The role lives on **`Membership`** (user + company + role), unique per pair.
 - Tenant resolution on every request: `companies.services.get_membership(user, company_id)` → the user's `Membership` (the "actor"). **Non-members get 404, never 403** (don't reveal the company exists).
 - **Every new CRM model inherits `TenantModel`** (`app/companies/tenancy.py`). It provides `company`, `created_at`, `updated_at`, `owner` and `deleted_at`, and:
