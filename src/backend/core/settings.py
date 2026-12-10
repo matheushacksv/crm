@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "app.tags",
     "app.people",
     "app.corporations",
+    "app.deals",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

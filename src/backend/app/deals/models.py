@@ -1,0 +1,62 @@
+from decimal import Decimal
+from typing import Any
+
+from django.db import models
+
+from app.common.metrics import ActivityFields
+from app.companies.tenancy import TenantModel
+
+
+class Currency(models.TextChoices):
+    BRL = "BRL", "Brazilian real"
+
+
+class DealStatus(models.TextChoices):
+    OPEN = "open", "Open"
+    WON = "won", "Won"
+    LOST = "lost", "Lost"
+
+
+def _system_when() -> Any:
+    return models.DateTimeField(null=True, blank=True, editable=False)
+
+
+class Deal(TenantModel, ActivityFields):
+    # Activity metrics come from `ActivityFields`; maintained once activities/e-mails exist.
+    name = models.CharField(max_length=255)
+    value = models.DecimalField(max_digits=15, decimal_places=2, default=Decimal("0"))
+    currency = models.CharField(max_length=3, choices=Currency, default=Currency.BRL)
+    pipeline = models.ForeignKey(
+        "pipelines.Pipeline", on_delete=models.PROTECT, related_name="deals"
+    )
+    stage = models.ForeignKey("pipelines.Stage", on_delete=models.PROTECT, related_name="deals")
+    status = models.CharField(max_length=4, choices=DealStatus, default=DealStatus.OPEN)
+    lost_reason = models.CharField(max_length=255, blank=True)  # free text; a list comes later
+    won_at = _system_when()
+    lost_at = _system_when()
+    closed_at = _system_when()
+    stage_changed_at = _system_when()
+    person = models.ForeignKey(
+        "people.Person", null=True, blank=True, on_delete=models.PROTECT, related_name="deals"
+    )
+    corporation = models.ForeignKey(
+        "corporations.Corporation",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="deals",
+    )
+    tags = models.ManyToManyField("tags.Tag", blank=True, related_name="deals")
+
+    class Meta:
+        ordering = ["-created_at", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(person__isnull=False) | models.Q(corporation__isnull=False),
+                name="deal_has_person_or_corporation",
+                violation_error_message="A deal needs a person or a corporation.",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name

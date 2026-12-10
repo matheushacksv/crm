@@ -23,12 +23,17 @@ def _user() -> Any:
     )
 
 
-class SystemFields(models.Model):
-    # System fields maintained by deals/activities/e-mails (not built yet).
+class DealCounters(models.Model):
     open_deals_count = _count()
     won_deals_count = _count()
     lost_deals_count = _count()
     closed_deals_count = _count()
+
+    class Meta:
+        abstract = True
+
+
+class ActivityFields(models.Model):
     activities_count = _count()
     done_activities_count = _count()
     pending_activities_count = _count()
@@ -42,5 +47,11 @@ class SystemFields(models.Model):
     last_activity_updated_by = _user()
     last_activity_deleted_by = _user()
 
+    class Meta:
+        abstract = True
+
+
+class SystemFields(DealCounters, ActivityFields):
+    # System fields maintained by deals/activities/e-mails (not built yet).
     class Meta:
         abstract = True
