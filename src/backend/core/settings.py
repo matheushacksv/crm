@@ -3,7 +3,7 @@ from pathlib import Path
 
 from decouple import Csv, config
 
-from core.env import mailers_setting, security_settings
+from core.env import cors_allowed_origins, mailers_setting, security_settings
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "ninja_extra",
     "ninja_jwt",
     "ninja_jwt.token_blacklist",
+    "corsheaders",
     # Local apps
     "app.accounts",
     "app.companies",
@@ -73,6 +74,8 @@ INSTALLED_APPS = [
 AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
+    # First: CORS headers must be added even to responses other middleware short-circuit.
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -212,3 +215,12 @@ THROTTLE_SIGNUP = config("THROTTLE_SIGNUP", default="5/hour")  # POST /api/users
 # proxies sit in front of the app. 0 (default) uses REMOTE_ADDR and ignores X-Forwarded-For,
 # which clients can spoof. Behind a proxy, REMOTE_ADDR is the proxy itself, so set it to the
 # proxy count or every client shares one bucket.
+
+
+# CORS (django-cors-headers)
+# The SPA (src/frontend) calls the API from another origin. Auth is a Bearer token, not
+# cookies, so credentials stay disallowed. Only /api/ is exposed; the admin is not.
+
+CORS_ALLOWED_ORIGINS = cors_allowed_origins(DEBUG, config)
+CORS_URLS_REGEX = r"^/api/.*$"
+CORS_ALLOW_CREDENTIALS = False
