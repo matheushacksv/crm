@@ -113,10 +113,12 @@ def test_mailers_invalid_kind():
         mailers_setting(True, make_env({"EMAIL_BACKEND_KIND": "pigeon"}))
 
 
+@pytest.mark.django_db  # /api/health checks the database
 def test_ssl_redirect_exempts_health_only():
     client = Client()
     with override_settings(SECURE_SSL_REDIRECT=True, ALLOWED_HOSTS=["testserver"]):
         assert client.get("/api/health").status_code == 200
+        assert client.get("/api/health/live").status_code == 200
         redirected = client.get("/api/users")
         assert redirected.status_code == 301
         assert redirected["Location"].startswith("https://")
