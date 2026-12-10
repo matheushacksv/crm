@@ -75,8 +75,9 @@
 import type { FormError } from '@nuxt/ui'
 
 definePageMeta({ layout: false })
-// Dark body too, so overscroll and dev-only overlays never show a light strip below the page.
-useHead({ title: 'Entrar | CRM', bodyAttrs: { class: 'bg-[#050505]' } })
+// The page itself never scrolls (`.login` does, when the window is too short),
+// so overlays such as the dev-only Nuxt DevTools can't add a strip below it.
+useHead({ title: 'Entrar | CRM', bodyAttrs: { class: 'bg-[#050505] overflow-hidden' } })
 
 const route = useRoute()
 const { login } = useAuth()
@@ -126,8 +127,9 @@ async function onSubmit() {
   --green-hover: #12a45c;
   --erro: #fca5a5;
 
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
   display: grid;
   place-items: center;
   padding: 40px 18px;
