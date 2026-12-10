@@ -75,7 +75,8 @@
 import type { FormError } from '@nuxt/ui'
 
 definePageMeta({ layout: false })
-useHead({ title: 'Entrar | CRM' })
+// Dark body too, so overscroll and dev-only overlays never show a light strip below the page.
+useHead({ title: 'Entrar | CRM', bodyAttrs: { class: 'bg-[#050505]' } })
 
 const route = useRoute()
 const { login } = useAuth()
