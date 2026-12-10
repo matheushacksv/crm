@@ -36,6 +36,7 @@ SHAPE = {
     "city",
     "state",
     "owner_id",
+    "people_count",
     "tags",
     "phones",
     "emails",

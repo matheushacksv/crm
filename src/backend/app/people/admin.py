@@ -72,6 +72,7 @@ class PersonAdmin(SoftDeleteAdmin):
         "deleted_at",
         "first_name",
         "last_name",
+        "corporation",
         "tag_names",
         *SYSTEM_FIELDS,
     )

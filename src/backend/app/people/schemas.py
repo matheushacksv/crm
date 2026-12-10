@@ -32,24 +32,26 @@ class PersonIn(Schema):
     name: PersonName
     cpf: Cpf = ""
     owner_id: int | None = None
+    corporation_id: int | None = None
     tag_ids: list[int] = Field(default_factory=list)
     phones: list[PhoneIn] = Field(default_factory=list)
     emails: list[EmailIn] = Field(default_factory=list)
 
 
 class PersonPatch(Schema):
-    """Send only what changes. Lists replace the whole list; `owner_id: null` clears the owner."""
+    """Send only what changes. Lists replace the whole list; null owner_id/corporation_id clears."""
 
     name: PersonName | None = None
     cpf: Cpf | None = None
     owner_id: int | None = None
+    corporation_id: int | None = None
     tag_ids: list[int] | None = None
     phones: list[PhoneIn] | None = None
     emails: list[EmailIn] | None = None
 
     @model_validator(mode="after")
     def _reject_null(self) -> "PersonPatch":
-        for field in self.model_fields_set - {"owner_id"}:
+        for field in self.model_fields_set - {"owner_id", "corporation_id"}:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null.")
         return self
@@ -80,6 +82,7 @@ class PersonOut(Schema):
     last_name: str
     cpf: str
     owner_id: int | None
+    corporation_id: int | None
     tags: list[TagRefOut]
     phones: list[PhoneOut]
     emails: list[EmailOut]
@@ -118,3 +121,4 @@ class PersonOut(Schema):
 class PersonFilter(TenantFilter):
     owner_id: Annotated[int | None, FilterLookup("owner_id")] = None
     tag_id: Annotated[int | None, FilterLookup("tags__id")] = None
+    corporation_id: Annotated[int | None, FilterLookup("corporation_id")] = None
