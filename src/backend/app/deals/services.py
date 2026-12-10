@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
 from app.common.exceptions import Conflict, InvalidData, NotFound
@@ -92,6 +92,41 @@ def _check_links(actor: Membership, person_id: int | None, corporation_id: int |
         raise InvalidData("Unknown corporation.")
 
 
+def _refresh_counters(
+    *, person_ids: Iterable[int | None], corporation_ids: Iterable[int | None]
+) -> None:
+    """Recompute the deal counters of the given people/corporations from the alive
+    deals. Recomputed instead of incremented so the counters can't drift."""
+    for model, field, raw in (
+        (Person, "person_id", person_ids),
+        (Corporation, "corporation_id", corporation_ids),
+    ):
+        ids = {i for i in raw if i is not None}
+        rows = (
+            Deal.objects.filter(**{f"{field}__in": ids})
+            .order_by()
+            .values(field)
+            .annotate(
+                open=Count("pk", filter=Q(status=DealStatus.OPEN)),
+                won=Count("pk", filter=Q(status=DealStatus.WON)),
+                lost=Count("pk", filter=Q(status=DealStatus.LOST)),
+            )
+        )
+        by_id = {r[field]: r for r in rows}
+        for pk in ids:
+            r = by_id.get(pk, {"open": 0, "won": 0, "lost": 0})
+            model.all_objects.filter(pk=pk).update(
+                open_deals_count=r["open"],
+                won_deals_count=r["won"],
+                lost_deals_count=r["lost"],
+                closed_deals_count=r["won"] + r["lost"],
+            )
+
+
+def _refresh_for(deal: Deal) -> None:
+    _refresh_counters(person_ids=[deal.person_id], corporation_ids=[deal.corporation_id])
+
+
 def _queryset(actor: Membership) -> QuerySet[Deal]:
     return (
         Deal.objects.for_tenant(actor)
@@ -147,6 +182,7 @@ def create_deal(
         stage_changed_at=timezone.now(),
     )
     deal.tags.set(tags)
+    _refresh_for(deal)
     return get_deal(actor, deal.pk)
 
 
@@ -172,6 +208,7 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
     if unknown:
         raise InvalidData(f"Unknown or read-only deal fields: {', '.join(unknown)}.")
     deal = get_deal(actor, deal_id)
+    old_person_id, old_corporation_id = deal.person_id, deal.corporation_id
     if "name" in fields:
         deal.name = _clean_name(fields["name"])
     if "value" in fields:
@@ -197,6 +234,10 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
     deal.save()
     if tags is not None:
         deal.tags.set(tags)
+    _refresh_counters(
+        person_ids=[old_person_id, deal.person_id],
+        corporation_ids=[old_corporation_id, deal.corporation_id],
+    )
     return get_deal(actor, deal.pk)
 
 
@@ -204,11 +245,14 @@ def delete_deal(*, actor: Membership, deal_id: int) -> None:
     soft_delete_deal(get_deal(actor, deal_id))
 
 
+@transaction.atomic
 def soft_delete_deal(deal: Deal) -> None:
     """Staff-level (no actor): used by the API and the admin."""
     deal.soft_delete()
+    _refresh_for(deal)
 
 
+@transaction.atomic
 def restore_deal(deal: Deal) -> None:
     """Staff-level: bring a deleted deal back if what it points to is alive."""
     pipeline_alive = Pipeline.objects.filter(pk=deal.pipeline_id).exists()
@@ -219,3 +263,4 @@ def restore_deal(deal: Deal) -> None:
     if not person_alive and not corp_alive:
         raise Conflict("Restore the person or corporation first.")
     deal.restore()
+    _refresh_for(deal)
