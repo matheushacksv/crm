@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from ninja_jwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from app.accounts.models import User
 from app.common.exceptions import Conflict, InvalidData
@@ -49,6 +50,21 @@ def update_profile(user: User, *, name: str | None) -> User:
     return user
 
 
+def revoke_refresh_tokens(user: User) -> None:
+    """Blacklist every outstanding refresh token of ``user``.
+
+    Call it inside the same transaction as the change that motivates it. Access
+    tokens are stateless and are not revoked: they expire on their own (15 min
+    by default).
+    """
+    with transaction.atomic():
+        tokens = OutstandingToken.objects.filter(user=user).exclude(blacklistedtoken__isnull=False)
+        BlacklistedToken.objects.bulk_create(
+            [BlacklistedToken(token=token) for token in tokens], ignore_conflicts=True
+        )
+
+
+@transaction.atomic
 def change_password(user: User, *, current_password: str, new_password: str) -> None:
     if not user.check_password(current_password):
         raise InvalidData("Current password is incorrect.")
@@ -57,6 +73,7 @@ def change_password(user: User, *, current_password: str, new_password: str) -> 
     _validate_password(new_password, user)
     user.set_password(new_password)
     user.save(update_fields=["password"])
+    revoke_refresh_tokens(user)
 
 
 def ensure_can_deactivate(user: User) -> None:
@@ -69,12 +86,14 @@ def ensure_can_deactivate(user: User) -> None:
         raise Conflict("You own at least one company. Transfer ownership or delete it first.")
 
 
+@transaction.atomic
 def deactivate_user(user: User) -> None:
     """Soft delete: keeps the account and its history, blocks login."""
     ensure_can_deactivate(user)
     user.is_active = False
     user.deactivated_at = timezone.now()
     user.save(update_fields=["is_active", "deactivated_at"])
+    revoke_refresh_tokens(user)
 
 
 def reactivate_user(user: User) -> None:

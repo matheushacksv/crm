@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 
 from decouple import Csv, config
@@ -31,6 +32,7 @@ INSTALLED_APPS = [
     "ninja",
     "ninja_extra",
     "ninja_jwt",
+    "ninja_jwt.token_blacklist",
     # Local apps
     "app.accounts",
     "app.companies",
@@ -148,4 +150,16 @@ MAILERS = {
 NINJA_EXTRA = {
     "PAGINATION_CLASS": "ninja_extra.pagination.PageNumberPaginationExtra",
     "PAGINATION_PER_PAGE": 20,
+}
+
+
+# JWT (django-ninja-jwt)
+# Short-lived access tokens; refresh tokens rotate and are blacklisted after use.
+
+NINJA_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=config("JWT_ACCESS_MINUTES", default=15, cast=int)),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=config("JWT_REFRESH_DAYS", default=7, cast=int)),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
 }
