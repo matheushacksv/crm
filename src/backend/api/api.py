@@ -4,6 +4,7 @@ from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.controller import NinjaJWTDefaultController
 
 from api.endpoints.companies import CompanyController
+from api.endpoints.corporations import CorporationController
 from api.endpoints.health import HealthController
 from api.endpoints.people import PersonController
 from api.endpoints.pipelines import PipelineController
@@ -21,6 +22,7 @@ api.register_controllers(
     PipelineController,
     TagController,
     PersonController,
+    CorporationController,
 )
 
 
