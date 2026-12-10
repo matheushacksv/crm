@@ -1,0 +1,99 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+
+from ninja import FilterLookup, Schema
+from pydantic import Field, StringConstraints, model_validator
+
+from app.common.filters import TenantFilter
+from app.deals.models import Currency, DealStatus
+from app.people.schemas import TagRefOut
+
+DealName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+LostReason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
+Money = Annotated[Decimal, Field(ge=0, max_digits=15, decimal_places=2)]
+
+
+class DealIn(Schema):
+    name: DealName
+    pipeline_id: int
+    stage_id: int
+    value: Money = Decimal("0")
+    currency: Currency = Currency.BRL
+    person_id: int | None = None
+    corporation_id: int | None = None
+    owner_id: int | None = None
+    tag_ids: list[int] = Field(default_factory=list)
+
+
+class DealPatch(Schema):
+    """Send only what changes. `owner_id`, `person_id` and `corporation_id` accept null."""
+
+    name: DealName | None = None
+    value: Money | None = None
+    currency: Currency | None = None
+    pipeline_id: int | None = None
+    stage_id: int | None = None
+    person_id: int | None = None
+    corporation_id: int | None = None
+    owner_id: int | None = None
+    tag_ids: list[int] | None = None
+    status: DealStatus | None = None
+    lost_reason: LostReason | None = None
+
+    @model_validator(mode="after")
+    def _reject_null(self) -> "DealPatch":
+        nullable = {"owner_id", "person_id", "corporation_id"}
+        for field in self.model_fields_set - nullable:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
+
+class DealOut(Schema):
+    id: int
+    name: str
+    value: Decimal
+    currency: str
+    status: str
+    lost_reason: str
+    pipeline_id: int
+    stage_id: int
+    person_id: int | None
+    corporation_id: int | None
+    owner_id: int | None
+    tags: list[TagRefOut]
+    won_at: datetime | None
+    lost_at: datetime | None
+    closed_at: datetime | None
+    stage_changed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    activities_count: int
+    done_activities_count: int
+    pending_activities_count: int
+    email_messages_count: int
+    next_activity_at: datetime | None
+    last_activity_at: datetime | None
+    last_email_received_at: datetime | None
+    last_email_sent_at: datetime | None
+    last_activity_updated_at: datetime | None
+    last_activity_deleted_at: datetime | None
+    last_activity_updated_by_id: int | None
+    last_activity_deleted_by_id: int | None
+
+    @staticmethod
+    def resolve_tags(obj):
+        return obj.tags.all()
+
+
+class DealFilter(TenantFilter):
+    status: Annotated[DealStatus | None, FilterLookup("status")] = None
+    pipeline_id: Annotated[int | None, FilterLookup("pipeline_id")] = None
+    stage_id: Annotated[int | None, FilterLookup("stage_id")] = None
+    person_id: Annotated[int | None, FilterLookup("person_id")] = None
+    corporation_id: Annotated[int | None, FilterLookup("corporation_id")] = None
+    owner_id: Annotated[int | None, FilterLookup("owner_id")] = None
+    tag_id: Annotated[int | None, FilterLookup("tags__id")] = None
+    value_min: Annotated[Decimal | None, FilterLookup("value__gte")] = None
+    value_max: Annotated[Decimal | None, FilterLookup("value__lte")] = None
