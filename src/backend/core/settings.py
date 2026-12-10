@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     # Local apps
     "app.accounts",
     "app.companies",
+    "app.pipelines",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
