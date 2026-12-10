@@ -14,10 +14,13 @@ from django.utils import timezone
 from app.common.exceptions import Conflict, InvalidData, NotAllowed, NotFound
 from app.companies.models import Company, Membership
 from app.companies.tenancy import get_for_tenant
+from app.deals.models import Deal
 from app.pipelines.models import Pipeline, Stage
 
 DUPLICATE_NAME = "A pipeline with this name already exists."
 LAST_STAGE = "A pipeline must have at least one stage."
+PIPELINE_HAS_DEALS = "This pipeline has deals. Move or delete them first."
+STAGE_HAS_DEALS = "This stage has deals. Move or delete them first."
 STAGE_FIELDS = frozenset({"name", "probability", "rotting_days"})
 
 # Seeded into every new company so the funnel works out of the box.
@@ -171,7 +174,10 @@ def delete_pipeline(*, actor: Membership, pipeline_id: int) -> None:
 @transaction.atomic
 def soft_delete_pipeline(pipeline: Pipeline) -> None:
     """Staff-level (no actor): used by the API and the admin. The pipeline and its
-    alive stages share one timestamp so a restore knows which stages went with it."""
+    alive stages share one timestamp so a restore knows which stages went with it.
+    Refused while the pipeline has deals (any status; deleted deals don't count)."""
+    if Deal.objects.filter(pipeline_id=pipeline.pk).exists():
+        raise Conflict(PIPELINE_HAS_DEALS)
     now = timezone.now()
     Stage.all_objects.filter(pipeline=pipeline, deleted_at__isnull=True).update(
         deleted_at=now, updated_at=now
@@ -275,7 +281,9 @@ def soft_delete_stage(stage: Stage) -> None:
     remaining = [s for s in _alive_stages_of(pipeline) if s.pk != stage.pk]
     if not remaining:
         raise Conflict(LAST_STAGE)
-    # TODO: once deals exist, move them off this stage before deleting it.
+    # Any status counts: won/lost deals still point at their stage.
+    if Deal.objects.filter(stage_id=stage.pk).exists():
+        raise Conflict(STAGE_HAS_DEALS)
     stage.soft_delete()
     _renumber(remaining)
 

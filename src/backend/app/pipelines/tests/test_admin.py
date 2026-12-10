@@ -186,3 +186,23 @@ def test_duplicate_name_is_rejected_by_form(admin_client, pipeline):
     )
     assert response.status_code == 200
     assert Pipeline.objects.count() == 1
+
+
+def test_soft_delete_stage_with_deals_reports_error(admin_client, team, pipeline):
+    from app.deals import services as deal_services
+    from app.people import services as people_services
+
+    stage = pipeline.stages.get(position=0)
+    person = people_services.create_person(actor=team["owner"], name="Ann")
+    deal_services.create_deal(
+        actor=team["owner"],
+        name="Big deal",
+        pipeline_id=pipeline.pk,
+        stage_id=stage.pk,
+        person_id=person.pk,
+    )
+    response = action(admin_client, "stage", "soft_delete_selected", [stage])
+    assert "stage has deals" in response.content.decode()
+    response = action(admin_client, "pipeline", "soft_delete_selected", [pipeline])
+    assert "pipeline has deals" in response.content.decode()
+    assert Stage.objects.filter(pk=stage.pk).exists()
