@@ -79,6 +79,7 @@ class CorporationOut(Schema):
     city: str
     state: str
     owner_id: int | None
+    people_count: int
     tags: list[TagRefOut]
     phones: list[PhoneOut]
     emails: list[EmailOut]

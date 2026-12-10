@@ -13,7 +13,8 @@ from uuid import UUID
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import IntegrityError, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
+from django.utils import timezone
 
 from app.common import contacts
 from app.common.contacts import EmailType, PhoneType
@@ -26,6 +27,7 @@ from app.corporations.models import (
     CorporationEmail,
     CorporationPhone,
 )
+from app.people import services as people_services
 from app.tags.models import Tag, TagEntity
 
 DUPLICATE_CNPJ = "A corporation with this CNPJ already exists."
@@ -172,6 +174,10 @@ def _queryset(actor: Membership) -> QuerySet[Corporation]:
         Corporation.objects.for_tenant(actor)
         .select_related("owner")
         .prefetch_related("phones", "emails", "tags")
+        # distinct=True: phone/e-mail search joins would otherwise multiply the count
+        .annotate(
+            people_count=Count("people", filter=Q(people__deleted_at__isnull=True), distinct=True)
+        )
     )
 
 
@@ -293,14 +299,21 @@ def delete_corporation(*, actor: Membership, corporation_id: int) -> None:
 @transaction.atomic
 def soft_delete_corporation(corporation: Corporation) -> None:
     """Staff-level (no actor): used by the API and the admin. Frees the corporation's
-    phones/e-mails for other corporations."""
-    corporation.soft_delete()
+    phones/e-mails for other corporations. Linked people share the same timestamp
+    (see `people_services.detach_corporation_people`)."""
+    now = timezone.now()
+    Corporation.all_objects.filter(pk=corporation.pk).update(deleted_at=now, updated_at=now)
+    corporation.deleted_at = now
+    corporation.updated_at = now
     _set_contacts_alive(corporation, False)
+    people_services.detach_corporation_people(corporation, now)
 
 
 @transaction.atomic
 def restore_corporation(corporation: Corporation) -> None:
-    """Staff-level: bring a deleted corporation back unless CNPJ/phones/e-mails were reused."""
+    """Staff-level: bring a deleted corporation back unless CNPJ/phones/e-mails were reused,
+    together with the people deleted with it (any conflict rolls everything back)."""
+    deleted_at = corporation.deleted_at
     if corporation.deleted_at is not None:
         if _cnpj_taken(corporation.company_id, corporation.cnpj, exclude_id=corporation.pk):
             raise Conflict(DUPLICATE_CNPJ)
@@ -316,3 +329,5 @@ def restore_corporation(corporation: Corporation) -> None:
     except IntegrityError:
         raise contacts.contacts_conflict("corporation") from None
     corporation.restore()
+    if deleted_at is not None:
+        people_services.restore_corporation_people(corporation, deleted_at)

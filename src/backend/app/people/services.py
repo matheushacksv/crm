@@ -7,6 +7,7 @@ permissions will be added in a later PR. All reads go through
 
 import re
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -17,12 +18,15 @@ from app.common import contacts
 from app.common.contacts import EmailType, PhoneType
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Membership
+from app.corporations.models import Corporation
 from app.people.cpf import is_valid_cpf
 from app.people.models import Person, PersonEmail, PersonPhone
 from app.tags.models import Tag, TagEntity
 
 DUPLICATE_CPF = "A person with this CPF already exists."
-PERSON_FIELDS = frozenset({"name", "cpf", "owner_id", "tag_ids", "phones", "emails"})
+PERSON_FIELDS = frozenset(
+    {"name", "cpf", "owner_id", "corporation_id", "tag_ids", "phones", "emails"}
+)
 
 
 def _clean_name(name: str) -> str:
@@ -51,6 +55,13 @@ def _check_owner(actor: Membership, owner_id: int | None) -> None:
     is_member = Membership.objects.active().filter(company_id=actor.company_id, user_id=owner_id)
     if not is_member.exists():
         raise InvalidData("Owner must be an active member of this company.")
+
+
+def _check_corporation(actor: Membership, corporation_id: int | None) -> None:
+    if corporation_id is None:
+        return
+    if not Corporation.objects.for_tenant(actor).filter(pk=corporation_id).exists():
+        raise InvalidData("Unknown corporation.")
 
 
 def _check_tags(actor: Membership, tag_ids: Iterable[int]) -> list[int]:
@@ -130,6 +141,7 @@ def create_person(
     name: str,
     cpf: str = "",
     owner_id: int | None = None,
+    corporation_id: int | None = None,
     tag_ids: Iterable[int] = (),
     phones: Iterable[dict[str, Any]] = (),
     emails: Iterable[dict[str, Any]] = (),
@@ -140,6 +152,7 @@ def create_person(
         raise Conflict(DUPLICATE_CPF)
     owner_id = owner_id if owner_id is not None else actor.user_id
     _check_owner(actor, owner_id)
+    _check_corporation(actor, corporation_id)
     tags = _check_tags(actor, tag_ids)
     phone_rows = contacts.clean_rows(phones, "number", contacts.clean_phone, PhoneType)
     email_rows = contacts.clean_rows(emails, "email", contacts.clean_email, EmailType)
@@ -149,7 +162,9 @@ def create_person(
         [e["email"] for e in email_rows],
         person=None,
     )
-    person = Person(company=actor.company, name=name, cpf=cpf, owner_id=owner_id)
+    person = Person(
+        company=actor.company, name=name, cpf=cpf, owner_id=owner_id, corporation_id=corporation_id
+    )
     _save(person)
     person.tags.set(tags)
     _replace_contacts(person, phone_rows, email_rows)
@@ -171,6 +186,9 @@ def update_person(*, actor: Membership, person_id: int, **fields: Any) -> Person
     if "owner_id" in fields:
         _check_owner(actor, fields["owner_id"])
         person.owner_id = fields["owner_id"]
+    if "corporation_id" in fields:
+        _check_corporation(actor, fields["corporation_id"])
+        person.corporation_id = fields["corporation_id"]
     tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
     phones = emails = None
     if "phones" in fields:
@@ -220,3 +238,32 @@ def restore_person(person: Person) -> None:
     except IntegrityError:
         raise contacts.contacts_conflict() from None
     person.restore()
+    if (
+        person.corporation_id
+        and Corporation.all_objects.filter(
+            pk=person.corporation_id, deleted_at__isnull=False
+        ).exists()
+    ):
+        Person.all_objects.filter(pk=person.pk).update(corporation=None)
+        person.corporation = None
+
+
+def detach_corporation_people(corporation: Corporation, now: datetime) -> None:
+    """Corporation deleted: people with open deals are unlinked, the others are
+    soft-deleted with `now` (and their contacts freed). Open deals are counted by
+    `open_deals_count`, maintained once Deals exist."""
+    linked = Person.objects.filter(corporation=corporation)
+    linked.filter(open_deals_count__gt=0).update(corporation=None, updated_at=now)
+    ids = list(linked.values_list("pk", flat=True))
+    Person.objects.filter(pk__in=ids).update(deleted_at=now, updated_at=now)
+    for model in (PersonPhone, PersonEmail):
+        model.objects.filter(person_id__in=ids).update(is_alive=False)
+
+
+def restore_corporation_people(corporation: Corporation, deleted_at: datetime) -> None:
+    """Restore the people deleted together with the corporation (same timestamp)."""
+    for person in Person.all_objects.filter(corporation=corporation, deleted_at=deleted_at):
+        try:
+            restore_person(person)
+        except Conflict as exc:
+            raise Conflict(f"Cannot restore person '{person.name}': {exc.detail}") from None

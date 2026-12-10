@@ -34,6 +34,7 @@ class CorporationController(BaseController):
             "city": Lower("city"),
             "created_at": "created_at",
             "updated_at": "updated_at",
+            "people_count": "people_count",
         },
         default_ordering="name",
     )

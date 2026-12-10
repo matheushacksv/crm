@@ -27,6 +27,7 @@ SHAPE = {
     "last_name",
     "cpf",
     "owner_id",
+    "corporation_id",
     "tags",
     "phones",
     "emails",
