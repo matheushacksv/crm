@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "app.pipelines",
     "app.tags",
     "app.people",
+    "app.corporations",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
