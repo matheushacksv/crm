@@ -152,7 +152,7 @@ Strict hierarchy: **owner (3) > admin (2) > member (1)**.
 - Multi-stage `Dockerfile`; build context is the **repo root** (`docker build -f src/backend/Dockerfile .`). The builder stage uses a pinned uv with cache mounts and prunes the venv (only `pt_BR` / `en` locales, no `tests` dirs). Runtime runs as non-root `django`, with a healthcheck via `wget` on `/api/health`.
   - **Don't prune `django/test`** from the venv: Ninja imports `django.test` at runtime.
   - Keep the image lean: don't add system packages without a real need.
-- CI (GitHub Actions): `lint` (ruff + mypy), `test` (Postgres 19 + missing-migrations check + pytest), `docker` (build + `manage.py check` smoke test).
+- CI (GitHub Actions): `lint` (ruff + mypy), `test` (Postgres 19 + missing-migrations check + pytest), `docker` (build + `manage.py check --deploy` smoke test with a production-like env).
 
 ## Don't
 - Don't put `role` on `User`, or create a direct User↔Company M2M without `Membership`.
@@ -163,9 +163,16 @@ Strict hierarchy: **owner (3) > admin (2) > member (1)**.
 - Don't rewrite existing migrations. The DB is still dev-only, but treat migrations as published.
 - Don't disable lint/mypy rules to make things pass. Use a targeted `# noqa: <rule>` / `# type: ignore[<code>]` with a justification.
 
+## Production / platform (already in place)
+- **Settings** (`core/settings.py`, env-driven helpers in `core/env.py`): secure by default when `DEBUG=False`: SSL redirect (except `/api/health*`), HSTS (preload opt-in), secure cookies, `CSRF_TRUSTED_ORIGINS`, SMTP mailer (`EMAIL_BACKEND_KIND`). The proxy **must** set `X-Forwarded-Proto`. CI runs `check --deploy --fail-level WARNING`. Tests run with `DEBUG=False` in CI; the `_no_ssl_redirect` autouse fixture keeps the test client on plain HTTP.
+- **JWT**: access 15 min, refresh 7 days, rotation + blacklist (`ninja_jwt.token_blacklist`), logout at `POST /api/token/blacklist`. Password change and user deactivation call `accounts.services.revoke_refresh_tokens`.
+- **Throttling** (`api/throttling.py`): per client IP, login + refresh 10/min, sign-up 5/hour (env `THROTTLE_*`). `IPRateThrottle` is thread-safe (gunicorn runs `--threads`): keep per-request state out of `self`. Behind a proxy set `THROTTLE_NUM_PROXIES`.
+- **Health**: `/api/health` is readiness (checks the DB, 503 when down; used by the Docker HEALTHCHECK), `/api/health/live` is liveness (no DB).
+- **Dependencies**: `django-ninja` is pinned `<1.8` until ninja-extra supports it (1.8 breaks `/api/docs`; `api/tests/test_docs.py` guards it).
+
 ## Known gaps (before production)
-- Production settings: HSTS, `SECURE_SSL_REDIRECT`, secure cookies, `CSRF_TRUSTED_ORIGINS`, a real e-mail backend (`MAILERS` uses the console backend). `manage.py check --deploy` currently fails; once fixed, switch the CI smoke test to `check --deploy`.
-- JWT: set token lifetimes and enable the blacklist (changing the password doesn't invalidate issued tokens).
-- Throttling on sign-up (`POST /api/users`) and login. CORS once there's a frontend.
-- Structured logging and error monitoring; `/api/health` should check the DB.
+- Throttling uses `LocMemCache` (per process): switch to a shared cache (Redis/DB) before running several workers/instances.
+- Changing a password from the Django admin doesn't revoke refresh tokens (only the API service does).
+- CORS once there's a frontend.
+- Structured logging and error monitoring.
 - E-mail invites (today only existing users can be added), password reset, i18n of messages, audit log.
