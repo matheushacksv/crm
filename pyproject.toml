@@ -9,7 +9,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "django>=6.1.4",
-    "django-ninja>=1.8.0",
+    "django-ninja>=1.7.3,<1.8",
     "django-ninja-extra>=0.31.7",
     "django-ninja-jwt>=5.4.5",
     "psycopg[binary]>=3.3.10",
