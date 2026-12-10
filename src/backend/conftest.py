@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 import pytest
+from django.core.cache import cache
 from django.test import Client
 from ninja_jwt.tokens import AccessToken
 
@@ -23,6 +24,12 @@ def _plain_static_storage(settings):
 def _fast_password_hasher(settings):
     """PBKDF2 is slow by design; tests create many users."""
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    """Throttle counters live in the cache; don't leak them between tests."""
+    cache.clear()
 
 
 @pytest.fixture

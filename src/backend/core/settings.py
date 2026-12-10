@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 
 from decouple import Csv, config
@@ -31,6 +32,7 @@ INSTALLED_APPS = [
     "ninja",
     "ninja_extra",
     "ninja_jwt",
+    "ninja_jwt.token_blacklist",
     # Local apps
     "app.accounts",
     "app.companies",
@@ -149,4 +151,40 @@ MAILERS = {
 NINJA_EXTRA = {
     "PAGINATION_CLASS": "ninja_extra.pagination.PageNumberPaginationExtra",
     "PAGINATION_PER_PAGE": 20,
+    # Trusted reverse proxies in front of the app (see "Cache and throttling" below).
+    "NUM_PROXIES": config("THROTTLE_NUM_PROXIES", default=0, cast=int),
 }
+
+
+# JWT (django-ninja-jwt)
+# Short-lived access tokens; refresh tokens rotate and are blacklisted after use.
+
+NINJA_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=config("JWT_ACCESS_MINUTES", default=15, cast=int)),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=config("JWT_REFRESH_DAYS", default=7, cast=int)),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
+}
+
+
+# Cache and throttling
+# Throttling (api/throttling.py) counts requests in Django's cache.
+# LocMemCache is PER PROCESS: with N gunicorn workers the effective limit is N times the
+# configured rate. TODO: switch to a shared cache (Redis or DB) before scaling out.
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "crm-default",
+    },
+}
+
+# Rates are "<count>/<period>" (s, m, h, d), keyed by client IP.
+THROTTLE_LOGIN = config("THROTTLE_LOGIN", default="10/min")  # token pair + refresh
+THROTTLE_SIGNUP = config("THROTTLE_SIGNUP", default="5/hour")  # POST /api/users
+
+# Client IP: NUM_PROXIES (NINJA_EXTRA, env THROTTLE_NUM_PROXIES) is how many trusted reverse
+# proxies sit in front of the app. 0 (default) uses REMOTE_ADDR and ignores X-Forwarded-For,
+# which clients can spoof. Behind a proxy, REMOTE_ADDR is the proxy itself, so set it to the
+# proxy count or every client shares one bucket.

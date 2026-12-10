@@ -2,6 +2,8 @@ from unittest import mock
 
 import pytest
 from django.db import IntegrityError
+from ninja_jwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+from ninja_jwt.tokens import RefreshToken
 
 from app.accounts import services
 from app.accounts.models import User
@@ -120,3 +122,41 @@ class TestDeactivateUser:
         services.deactivate_user(user)
         user.refresh_from_db()
         assert user.is_active is False
+
+
+def _live_tokens(user):
+    return OutstandingToken.objects.filter(user=user, blacklistedtoken__isnull=True)
+
+
+class TestRevokeRefreshTokens:
+    def test_blacklists_all_tokens_of_user_only(self, user, make_user):
+        other = make_user(email="other@example.com")
+        for u in (user, user, other):
+            RefreshToken.for_user(u)
+        services.revoke_refresh_tokens(user)
+        assert not _live_tokens(user).exists()
+        assert OutstandingToken.objects.filter(user=user).count() == 2
+        assert _live_tokens(other).count() == 1
+
+    def test_is_idempotent(self, user):
+        RefreshToken.for_user(user).blacklist()
+        RefreshToken.for_user(user)
+        services.revoke_refresh_tokens(user)
+        services.revoke_refresh_tokens(user)
+        assert BlacklistedToken.objects.filter(token__user=user).count() == 2
+
+    def test_change_password_revokes(self, user, password):
+        RefreshToken.for_user(user)
+        services.change_password(user, current_password=password, new_password=STRONG)
+        assert not _live_tokens(user).exists()
+
+    def test_failed_change_password_keeps_tokens(self, user):
+        RefreshToken.for_user(user)
+        with pytest.raises(InvalidData):
+            services.change_password(user, current_password="wrong", new_password=STRONG)
+        assert _live_tokens(user).count() == 1
+
+    def test_deactivate_revokes(self, user):
+        RefreshToken.for_user(user)
+        services.deactivate_user(user)
+        assert not _live_tokens(user).exists()

@@ -1,8 +1,10 @@
 from ninja import Status
 from ninja_extra import api_controller, route
 from ninja_extra.permissions import IsAuthenticated
+from ninja_extra.throttling import throttle
 
 from api.endpoints.base import BaseController
+from api.throttling import SignupThrottle
 from app.accounts import services
 from app.accounts.schemas import ChangePasswordIn, UserOut, UserPatch, UserRegisterIn
 
@@ -10,6 +12,7 @@ from app.accounts.schemas import ChangePasswordIn, UserOut, UserPatch, UserRegis
 @api_controller("/users", tags=["users"])
 class UserController(BaseController):
     @route.post("", response={201: UserOut}, auth=None, url_name="user-register")
+    @throttle(SignupThrottle)
     def register(self, payload: UserRegisterIn):
         user = services.register_user(
             email=payload.email, password=payload.password, name=payload.name

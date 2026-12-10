@@ -1,8 +1,8 @@
 from django.http import HttpRequest, HttpResponse
 from ninja_extra import NinjaExtraAPI
 from ninja_jwt.authentication import JWTAuth
-from ninja_jwt.controller import NinjaJWTDefaultController
 
+from api.endpoints.auth import ThrottledJWTController, TokenBlacklistController
 from api.endpoints.companies import CompanyController
 from api.endpoints.corporations import CorporationController
 from api.endpoints.health import HealthController
@@ -16,7 +16,8 @@ api = NinjaExtraAPI(title="CRM", version="0.0.1", auth=JWTAuth())
 
 api.register_controllers(
     HealthController,
-    NinjaJWTDefaultController,
+    ThrottledJWTController,
+    TokenBlacklistController,
     UserController,
     CompanyController,
     PipelineController,
