@@ -1,14 +1,15 @@
 import re
 
-INVALID = "Invalid Brazilian phone number."
+INVALID = "Invalid phone number."
+_PHONE_CHARS = re.compile(r"\+?[\d\s()\-.]+")
 
 
 def normalize_phone(raw: str) -> str:
     """Return E.164 for Brazilian numbers; foreign/unrecognized input is kept as typed."""
     raw = raw.strip()
-    if not raw:
-        raise ValueError(INVALID)
     digits = re.sub(r"\D", "", raw)
+    if not _PHONE_CHARS.fullmatch(raw) or len(digits) < 7:
+        raise ValueError(INVALID)
     if raw.startswith("+"):
         if not digits.startswith("55"):
             return raw

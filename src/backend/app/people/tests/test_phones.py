@@ -14,7 +14,7 @@ from app.people.phones import normalize_phone
         ("551133334444", "+551133334444"),
         ("011 99999 8888", "+5511999998888"),
         ("  (21) 98888-7777 ", "+5521988887777"),
-        ("12345", "12345"),
+        ("1234567", "1234567"),
     ],
 )
 def test_valid(raw, expected):
@@ -22,8 +22,19 @@ def test_valid(raw, expected):
 
 
 @pytest.mark.parametrize(
-    "raw", ["", "   ", "+55 11 1234", "(11) 1999-8888", "(10) 99999-8888", "+55 11 11111-1111"]
+    "raw",
+    [
+        "",
+        "   ",
+        "abc",
+        "12345",
+        "+1 abc 555",
+        "+55 11 1234",
+        "(11) 1999-8888",
+        "(10) 99999-8888",
+        "+55 11 11111-1111",
+    ],
 )
 def test_invalid(raw):
-    with pytest.raises(ValueError, match="Invalid Brazilian"):
+    with pytest.raises(ValueError, match="Invalid phone"):
         normalize_phone(raw)
