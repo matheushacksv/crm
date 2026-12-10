@@ -2,6 +2,31 @@
 
 Backend for a **multi-tenant** CRM (SaaS). Read this whole file before changing anything: the rules below protect decisions that are already made.
 
+## Agent workflow (how to work here)
+Two developers share this repo. Two standing rules:
+
+### 1. Small PRs
+- **One concern per PR** (one entity, one endpoint group, one settings topic…). If a task touches unrelated things, split it into several PRs. Rough ceiling: ~400 changed lines excluding tests and migrations.
+- Never commit to `main`. Branch per task: `feat/<topic>`, `fix/<topic>`, `chore/<topic>`, `test/<topic>`, `docs/<topic>`.
+- Conventional commit messages (`feat: add contacts CRUD`). Merges into `main` are squash merges.
+- A PR is ready only when every quality gate passes locally (see Commands) and CI is green.
+- PR description: **what** changed, **why**, **how it was tested**, and any migration or breaking API change called out explicitly.
+- Migrations conflict when both devs add one to the same app: prefer working in different apps. If `main` moved, rebase and regenerate your migration instead of hand-editing numbers.
+
+### 2. Orchestrate, and use cheaper models where they're capable enough
+Split multi-part work and delegate it to subagents instead of doing everything on the most expensive model:
+| Work | Model |
+|---|---|
+| Planning, architecture/domain decisions, splitting the task, integrating results, final review | top model (Opus) |
+| Implementing a well-specified slice (a service + its tests, an endpoint, an admin, a migration) | Sonnet |
+| Searching the codebase, mechanical edits/renames, running gates and summarizing failures, boilerplate | Haiku |
+
+- Plan first: list the slices, their files, and their order/dependencies. Independent slices run in parallel.
+- Each delegated prompt must be **self-contained**: goal, exact files, the rules from this file that apply (layers, tenancy, tests), and the acceptance criteria (= quality gates pass).
+- Slices that touch the same files or the same app's migrations run **sequentially**, not in parallel.
+- The orchestrator reviews every subagent's diff before reporting or opening a PR. Delegation doesn't lower the bar.
+- Don't delegate tiny tasks: if explaining the task costs more than doing it, just do it.
+
 ## Stack
 - Python 3.13, **Django 6.1**, **Django Ninja + Django Ninja Extra** (controllers), **django-ninja-jwt** (auth)
 - **PostgreSQL 19** (runs locally via `docker compose`, service `db`)
