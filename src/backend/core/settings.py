@@ -3,6 +3,8 @@ from pathlib import Path
 
 from decouple import Csv, config
 
+from core.env import mailers_setting, security_settings
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -17,6 +19,31 @@ SECRET_KEY = config("SECRET_KEY")
 DEBUG = config("DEBUG", cast=bool)
 
 ALLOWED_HOSTS = config("ALLOWED_HOSTS", cast=Csv())
+
+
+# Security (production)
+# https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+# Secure by default when DEBUG=False; each value can be overridden through the env.
+
+# The app runs behind a TLS-terminating proxy.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+# Health probes hit the container over plain HTTP. Django matches the path without
+# its leading slash.
+SECURE_REDIRECT_EXEMPT = [r"^api/health"]
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"
+# HSTS preload is a one-way door (browsers ship the list), so it stays opt-in via
+# SECURE_HSTS_PRELOAD; silence the deploy check that nags about it.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
+_security = security_settings(DEBUG, config)
+SECURE_SSL_REDIRECT = _security["SECURE_SSL_REDIRECT"]
+SECURE_HSTS_SECONDS = _security["SECURE_HSTS_SECONDS"]
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _security["SECURE_HSTS_INCLUDE_SUBDOMAINS"]
+SECURE_HSTS_PRELOAD = _security["SECURE_HSTS_PRELOAD"]
+SESSION_COOKIE_SECURE = _security["SESSION_COOKIE_SECURE"]
+CSRF_COOKIE_SECURE = _security["CSRF_COOKIE_SECURE"]
+CSRF_TRUSTED_ORIGINS = _security["CSRF_TRUSTED_ORIGINS"]
 
 
 # Application definition
@@ -138,11 +165,8 @@ STORAGES = {
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
-}
+MAILERS = mailers_setting(DEBUG, config)
+DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="CRM <noreply@example.com>")
 
 
 # Django Ninja Extra
