@@ -185,3 +185,53 @@ class TestTransferOwnership:
             transfer_url(company), {"user_id": outsider.pk}, content_type="application/json"
         )
         assert response.status_code == 404
+
+
+class TestListMembersFiltersAndOrdering:
+    def emails(self, response):
+        assert response.status_code == 200
+        return [m["email"] for m in response.json()["results"]]
+
+    def test_default_ordering_is_email(self, as_, company):
+        emails = self.emails(as_("member").get(members_url(company)))
+        assert emails == sorted(emails)
+
+    def test_filter_by_role(self, as_, company):
+        emails = self.emails(as_("member").get(members_url(company), {"role": "admin"}))
+        assert emails == ["admin2@example.com", "admin@example.com"]
+
+    def test_invalid_role_filter_is_422(self, as_, company):
+        response = as_("member").get(members_url(company), {"role": "god"})
+        assert response.status_code == 422
+
+    def test_order_by_role_then_email(self, as_, company):
+        response = as_("member").get(members_url(company), {"ordering": "role,email"})
+        roles = [m["role"] for m in response.json()["results"]]
+        assert roles == sorted(roles)
+
+    def test_search_by_email(self, as_, company):
+        assert self.emails(as_("member").get(members_url(company), {"search": "owner@"})) == [
+            "owner@example.com"
+        ]
+
+    def test_search_by_name(self, as_, team, company):
+        user = team["member2"].user
+        user.name = "Zélia Souza"
+        user.save()
+        emails = self.emails(as_("member").get(members_url(company), {"search": "souza"}))
+        assert emails == ["member2@example.com"]
+
+    def test_filter_and_search_combine(self, as_, company):
+        response = as_("member").get(members_url(company), {"role": "member", "search": "2"})
+        assert self.emails(response) == ["member2@example.com"]
+
+    def test_order_by_name_puts_nulls_last(self, as_, team, company):
+        user = team["member2"].user
+        user.name = "ana"
+        user.save()
+        names = [
+            m["name"]
+            for m in as_("member").get(members_url(company), {"ordering": "name"}).json()["results"]
+        ]
+        assert names[0] == "ana"
+        assert names[1:] == [None] * 4

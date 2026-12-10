@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from app.accounts.models import User
 from app.common.exceptions import Conflict, NotAllowed, NotFound
@@ -29,10 +29,11 @@ def get_membership(user: User, company_id: UUID) -> Membership:
     return membership
 
 
-def list_members(actor: Membership) -> QuerySet[Membership]:
+def list_members(actor: Membership, *, filters: Q | None = None) -> QuerySet[Membership]:
     return (
         Membership.objects.active()
         .filter(company_id=actor.company_id)
+        .filter(filters or Q())
         .select_related("user")
         .order_by("user__email")
     )

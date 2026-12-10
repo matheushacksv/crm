@@ -175,3 +175,49 @@ class TestDelete:
 
     def test_non_member_gets_404(self, stranger_client, owned_company):
         assert stranger_client.delete(detail_url(owned_company.pk)).status_code == 404
+
+
+class TestListSearchAndOrdering:
+    @pytest.fixture
+    def three(self, user, make_membership):
+        names = ["Beta Ltda", "alpha corp", "Gamma SA"]
+        companies = [Company.objects.create(name=n) for n in names]
+        for c in companies:
+            make_membership(user, c, Role.MEMBER)
+        return companies
+
+    def names(self, response):
+        assert response.status_code == 200
+        return [c["name"] for c in response.json()["results"]]
+
+    def test_default_ordering_is_name(self, api_client, three):
+        assert self.names(api_client.get(URL)) == ["alpha corp", "Beta Ltda", "Gamma SA"]
+
+    def test_descending_by_name(self, api_client, three):
+        names = self.names(api_client.get(URL, {"ordering": "-name"}))
+        assert names == ["Gamma SA", "Beta Ltda", "alpha corp"]
+
+    def test_by_created_at(self, api_client, three):
+        names = self.names(api_client.get(URL, {"ordering": "-created_at"}))
+        assert names == ["Gamma SA", "alpha corp", "Beta Ltda"]
+
+    def test_search_is_case_insensitive(self, api_client, three):
+        assert self.names(api_client.get(URL, {"search": "ALPHA"})) == ["alpha corp"]
+
+    def test_search_terms_are_anded(self, api_client, three):
+        assert self.names(api_client.get(URL, {"search": "beta ltda"})) == ["Beta Ltda"]
+        assert self.names(api_client.get(URL, {"search": "beta gamma"})) == []
+
+    def test_search_never_reaches_other_tenants(self, api_client, three):
+        Company.objects.create(name="alpha hidden")
+        assert self.names(api_client.get(URL, {"search": "alpha"})) == ["alpha corp"]
+
+    def test_pages_are_stable_when_values_tie(self, api_client, user, make_membership):
+        for _ in range(7):
+            make_membership(user, Company.objects.create(name="Same"), Role.MEMBER)
+        seen = []
+        for page in (1, 2, 3, 4):
+            body = api_client.get(URL, {"page_size": 2, "page": page}).json()
+            seen += [c["id"] for c in body["results"]]
+        assert len(seen) == 7
+        assert len(set(seen)) == 7

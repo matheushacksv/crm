@@ -112,7 +112,11 @@ Strict hierarchy: **owner (3) > admin (2) > member (1)**.
 - Deactivating a user who owns an active company → `Conflict` (transfer or delete it first).
 
 ## API conventions
-- **Lists are paginated**: `response=PaginatedResponseSchema[XOut]` + `@paginated()` (from `api.pagination`), returning a **QuerySet**. Defaults: 20 per page, max 100, `?page=` / `?page_size=`, response `{count, next, previous, results}`.
+- **List endpoints use `@listing(...)`** (`api/listing.py`): search + ordering + pagination in one decorator, under `response=PaginatedResponseSchema[XOut]`. The service returns a **QuerySet**. Reference: `list_members` in `api/endpoints/companies.py`.
+  - `search_fields=[...]`: ORM paths, never exposed. `?search=` ANDs the terms; each term is matched with `icontains` across the fields (prefixes `^` startswith, `=` exact).
+  - `ordering_fields={"public": "orm_path" | Expression}` + `default_ordering="name"`: `?ordering=-created_at,name`. Unknown names are ignored, a `pk` tiebreaker keeps pages stable, NULLs sort last. **Text columns use `Lower("field")`**: the Alpine Postgres (musl) collates like `C`, so plain text ordering is case-sensitive.
+  - Pagination: 20 per page, max 100, `?page=` / `?page_size=`, response `{count, next, previous, results}`; a page past the end → 404. `@paginated()` alone (`api/pagination.py`) is for lists without search/ordering.
+- **Exact/range filters** are a Ninja `FilterSchema` in `app/<app>/schemas.py`, subclassing `app.common.filters.TenantFilter` for tenant models (`created_after`, `created_before`). Use typed lookups: `Annotated[T | None, FilterLookup("field__lookup")]`. The controller takes `filters: Query[XFilter]` and passes `filters.get_filter_expression()` (a `Q`) to the service: `def list_x(actor, *, filters: Q | None = None)`. Services never receive Ninja types.
 - Tenant-scoped resources are nested: `/api/companies/{company_id}/<resource>`.
 - Every route has a `url_name` (`"<resource>-<action>"`).
 - Format validation goes in schemas (e.g. `StringConstraints(strip_whitespace=True, ...)`); business validation goes in services.

@@ -1,17 +1,19 @@
 from uuid import UUID
 
-from ninja import Status
+from django.db.models.functions import Lower
+from ninja import Query, Status
 from ninja_extra import api_controller, route
 from ninja_extra.permissions import IsAuthenticated
 from ninja_extra.schemas import PaginatedResponseSchema
 
 from api.endpoints.base import BaseController
-from api.pagination import paginated
+from api.listing import listing
 from app.companies import services
 from app.companies.schemas import (
     CompanyIn,
     CompanyOut,
     CompanyPatch,
+    MemberFilter,
     MemberIn,
     MemberOut,
     MemberRoleIn,
@@ -26,7 +28,11 @@ class CompanyController(BaseController):
     # ---------- Company ----------
 
     @route.get("", response=PaginatedResponseSchema[CompanyOut], url_name="company-list")
-    @paginated()
+    @listing(
+        search_fields=["company__name"],
+        ordering_fields={"name": Lower("company__name"), "created_at": "company__created_at"},
+        default_ordering="name",
+    )
     def list_companies(self):
         return services.list_memberships(self.current_user)
 
@@ -57,9 +63,19 @@ class CompanyController(BaseController):
         response=PaginatedResponseSchema[MemberOut],
         url_name="member-list",
     )
-    @paginated()
-    def list_members(self, company_id: UUID):
-        return services.list_members(services.get_membership(self.current_user, company_id))
+    @listing(
+        search_fields=["user__email", "user__name"],
+        ordering_fields={
+            "email": "user__email",
+            "name": Lower("user__name"),
+            "role": "role",
+            "joined_at": "created_at",
+        },
+        default_ordering="email",
+    )
+    def list_members(self, company_id: UUID, filters: Query[MemberFilter]):
+        actor = services.get_membership(self.current_user, company_id)
+        return services.list_members(actor, filters=filters.get_filter_expression())
 
     @route.post("/{company_id}/members", response={201: MemberOut}, url_name="member-add")
     def add_member(self, company_id: UUID, payload: MemberIn):
