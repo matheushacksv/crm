@@ -1,6 +1,6 @@
 import pytest
 
-from app.people.phones import normalize_phone
+from app.common.phones import normalize_phone
 
 
 @pytest.mark.parametrize(
