@@ -1,0 +1,221 @@
+"""Deal business rules.
+
+For now any active member of the company can do everything; role-based
+permissions will be added in a later PR. All reads go through
+`for_tenant` / `get_for_tenant`.
+"""
+
+from collections.abc import Iterable
+from decimal import Decimal
+from typing import Any
+
+from django.db import transaction
+from django.db.models import Q, QuerySet
+from django.utils import timezone
+
+from app.common.exceptions import Conflict, InvalidData, NotFound
+from app.companies.models import Membership
+from app.corporations.models import Corporation
+from app.deals.models import Currency, Deal, DealStatus
+from app.people.models import Person
+from app.pipelines.models import Pipeline, Stage
+from app.tags.models import Tag, TagEntity
+
+NEEDS_CONTACT = "A deal needs a person or a corporation."
+DEAL_FIELDS = frozenset(
+    {
+        "name",
+        "value",
+        "currency",
+        "pipeline_id",
+        "stage_id",
+        "person_id",
+        "corporation_id",
+        "owner_id",
+        "tag_ids",
+        "status",
+        "lost_reason",
+    }
+)
+
+
+def _clean_name(name: str) -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise InvalidData("The deal name cannot be blank.")
+    return name
+
+
+def _check_value(value: Decimal) -> Decimal:
+    if value < 0:
+        raise InvalidData("value cannot be negative.")
+    return value
+
+
+def _check_currency(currency: str) -> str:
+    if currency not in Currency.values:
+        raise InvalidData("Invalid currency.")
+    return currency
+
+
+def _check_owner(actor: Membership, owner_id: int | None) -> None:
+    if owner_id is None:
+        return
+    is_member = Membership.objects.active().filter(company_id=actor.company_id, user_id=owner_id)
+    if not is_member.exists():
+        raise InvalidData("Owner must be an active member of this company.")
+
+
+def _check_tags(actor: Membership, tag_ids: Iterable[int]) -> list[int]:
+    ids = set(tag_ids)
+    deal_tags = Tag.objects.for_tenant(actor).filter(entity=TagEntity.DEAL, pk__in=ids)
+    found = set(deal_tags.values_list("pk", flat=True))
+    if ids - found:
+        raise InvalidData(f"Unknown tag ids: {', '.join(map(str, sorted(ids - found)))}.")
+    return sorted(ids)
+
+
+def _check_pipeline_and_stage(actor: Membership, pipeline_id: int, stage_id: int) -> None:
+    if not Pipeline.objects.for_tenant(actor).filter(pk=pipeline_id).exists():
+        raise InvalidData("Unknown pipeline.")
+    if not Stage.objects.for_tenant(actor).filter(pk=stage_id, pipeline_id=pipeline_id).exists():
+        raise InvalidData("The stage must belong to the pipeline.")
+
+
+def _check_links(actor: Membership, person_id: int | None, corporation_id: int | None) -> None:
+    if person_id is None and corporation_id is None:
+        raise InvalidData(NEEDS_CONTACT)
+    if person_id is not None and not Person.objects.for_tenant(actor).filter(pk=person_id).exists():
+        raise InvalidData("Unknown person.")
+    corporations = Corporation.objects.for_tenant(actor)
+    if corporation_id is not None and not corporations.filter(pk=corporation_id).exists():
+        raise InvalidData("Unknown corporation.")
+
+
+def _queryset(actor: Membership) -> QuerySet[Deal]:
+    return (
+        Deal.objects.for_tenant(actor)
+        .select_related("owner", "pipeline", "stage", "person", "corporation")
+        .prefetch_related("tags")
+    )
+
+
+def list_deals(actor: Membership, *, filters: Q | None = None) -> QuerySet[Deal]:
+    qs = _queryset(actor)
+    return qs.filter(filters) if filters is not None else qs
+
+
+def get_deal(actor: Membership, deal_id: int) -> Deal:
+    deal = _queryset(actor).filter(pk=deal_id).first()
+    if deal is None:
+        raise NotFound("Deal not found.")
+    return deal
+
+
+@transaction.atomic
+def create_deal(
+    *,
+    actor: Membership,
+    name: str,
+    pipeline_id: int,
+    stage_id: int,
+    value: Decimal = Decimal("0"),
+    currency: str = Currency.BRL,
+    person_id: int | None = None,
+    corporation_id: int | None = None,
+    owner_id: int | None = None,
+    tag_ids: Iterable[int] = (),
+) -> Deal:
+    name = _clean_name(name)
+    _check_value(value)
+    _check_currency(currency)
+    _check_pipeline_and_stage(actor, pipeline_id, stage_id)
+    _check_links(actor, person_id, corporation_id)
+    owner_id = owner_id if owner_id is not None else actor.user_id
+    _check_owner(actor, owner_id)
+    tags = _check_tags(actor, tag_ids)
+    deal = Deal.objects.create(
+        company=actor.company,
+        name=name,
+        value=value,
+        currency=currency,
+        pipeline_id=pipeline_id,
+        stage_id=stage_id,
+        person_id=person_id,
+        corporation_id=corporation_id,
+        owner_id=owner_id,
+        stage_changed_at=timezone.now(),
+    )
+    deal.tags.set(tags)
+    return get_deal(actor, deal.pk)
+
+
+def _apply_status(deal: Deal, status: str, lost_reason: str | None) -> None:
+    if status not in DealStatus.values:
+        raise InvalidData("Invalid status.")
+    if lost_reason is not None and status != DealStatus.LOST:
+        raise InvalidData("lost_reason is only allowed for lost deals.")
+    if status != deal.status:
+        now = timezone.now()
+        deal.status = DealStatus(status)
+        deal.won_at = now if status == DealStatus.WON else None
+        deal.lost_at = now if status == DealStatus.LOST else None
+        deal.closed_at = None if status == DealStatus.OPEN else now
+        deal.lost_reason = ""
+    if lost_reason is not None:
+        deal.lost_reason = lost_reason.strip()
+
+
+@transaction.atomic
+def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
+    unknown = sorted(set(fields) - DEAL_FIELDS)
+    if unknown:
+        raise InvalidData(f"Unknown or read-only deal fields: {', '.join(unknown)}.")
+    deal = get_deal(actor, deal_id)
+    if "name" in fields:
+        deal.name = _clean_name(fields["name"])
+    if "value" in fields:
+        deal.value = _check_value(fields["value"])
+    if "currency" in fields:
+        deal.currency = _check_currency(fields["currency"])
+    old_stage_id = deal.stage_id
+    deal.pipeline_id = fields.get("pipeline_id", deal.pipeline_id)
+    deal.stage_id = fields.get("stage_id", deal.stage_id)
+    if {"pipeline_id", "stage_id"} & fields.keys():
+        _check_pipeline_and_stage(actor, deal.pipeline_id, deal.stage_id)
+        if deal.stage_id != old_stage_id:
+            deal.stage_changed_at = timezone.now()
+    deal.person_id = fields.get("person_id", deal.person_id)
+    deal.corporation_id = fields.get("corporation_id", deal.corporation_id)
+    if {"person_id", "corporation_id"} & fields.keys():
+        _check_links(actor, deal.person_id, deal.corporation_id)
+    if "owner_id" in fields:
+        _check_owner(actor, fields["owner_id"])
+        deal.owner_id = fields["owner_id"]
+    tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
+    _apply_status(deal, fields.get("status", deal.status), fields.get("lost_reason"))
+    deal.save()
+    if tags is not None:
+        deal.tags.set(tags)
+    return get_deal(actor, deal.pk)
+
+
+def delete_deal(*, actor: Membership, deal_id: int) -> None:
+    soft_delete_deal(get_deal(actor, deal_id))
+
+
+def soft_delete_deal(deal: Deal) -> None:
+    """Staff-level (no actor): used by the API and the admin."""
+    deal.soft_delete()
+
+
+def restore_deal(deal: Deal) -> None:
+    """Staff-level: bring a deleted deal back if what it points to is alive."""
+    pipeline_alive = Pipeline.objects.filter(pk=deal.pipeline_id).exists()
+    if not pipeline_alive or not Stage.objects.filter(pk=deal.stage_id).exists():
+        raise Conflict("Restore the pipeline and stage first.")
+    person_alive = deal.person_id and Person.objects.filter(pk=deal.person_id).exists()
+    corp_alive = deal.corporation_id and Corporation.objects.filter(pk=deal.corporation_id).exists()
+    if not person_alive and not corp_alive:
+        raise Conflict("Restore the person or corporation first.")
+    deal.restore()
