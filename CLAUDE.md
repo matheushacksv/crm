@@ -1,0 +1,139 @@
+# CRM — agent guide
+
+Backend for a **multi-tenant** CRM (SaaS). Read this whole file before changing anything: the rules below protect decisions that are already made.
+
+## Stack
+- Python 3.13, **Django 6.1**, **Django Ninja + Django Ninja Extra** (controllers), **django-ninja-jwt** (auth)
+- **PostgreSQL 19** (runs locally via `docker compose`, service `db`)
+- **uv** for dependencies (`pyproject.toml` + `uv.lock` at repo root; the project is not a package: `package = false`)
+- Config via `python-decouple`: reads env vars first, then `src/backend/.env` (template: `.env.example`)
+- Production: Gunicorn + WhiteNoise, multi-stage Alpine Docker image (`src/backend/Dockerfile`)
+- Quality: pytest + pytest-django + pytest-cov, ruff, mypy (django-stubs + pydantic plugin)
+
+## Commands (always from the repo root)
+```bash
+docker compose up -d db                              # local Postgres
+uv sync                                              # install deps (incl. dev)
+uv run python src/backend/manage.py migrate
+uv run python src/backend/manage.py runserver        # API at /api, docs at /api/docs, admin at /admin
+uv run python src/backend/manage.py createsuperuser
+
+# Quality gates — identical to CI (.github/workflows/ci.yml). Run ALL of them before saying "done".
+uv run ruff check src/backend
+uv run ruff format --check src/backend               # drop --check to format
+uv run mypy src/backend
+uv run python src/backend/manage.py makemigrations --check --dry-run
+uv run pytest --cov                                  # fails below 95%; currently at 100%
+
+docker compose up -d --build                         # db + backend on :8000
+```
+- pytest runs with `--reuse-db`. After creating/changing migrations, run once with `--create-db`.
+- New dependency: `uv add <pkg>` (or `uv add --dev <pkg>`), never `pip install`.
+
+## Layout
+```
+src/backend/                      # Django root (pythonpath for tests and mypy)
+  core/                           # settings, urls, wsgi/asgi
+  api/
+    api.py                        # NinjaExtraAPI: registers controllers + the single ServiceError handler
+    pagination.py                 # paginated() — standard pagination
+    endpoints/                    # HTTP controllers (one file per resource)
+      base.py                     # BaseController (typed current_user)
+    tests/                        # HTTP/endpoint tests
+  app/
+    common/exceptions.py          # domain errors (ServiceError and subclasses)
+    accounts/                     # User (global identity)
+    companies/                    # Company (tenant), Membership (role), tenancy.py (TenantModel)
+    <app>/{models,schemas,services,admin}.py + tests/
+  conftest.py                     # shared fixtures
+  cmd/django_entrypoint.sh        # migrate + collectstatic + gunicorn (container)
+```
+
+## Layered architecture (mandatory)
+| Layer | Where | Responsibility |
+|---|---|---|
+| Models | `app/<app>/models.py` | data, constraints, simple helpers (e.g. `Membership.can_manage`) |
+| Services | `app/<app>/services.py` | **all business rules and permission checks**, queries, transactions |
+| Schemas | `app/<app>/schemas.py` | API input/output (Ninja `Schema`) |
+| Endpoints | `api/endpoints/<resource>.py` | **HTTP only**: take input → call a service → return the object |
+
+Rules:
+- **Controllers contain no business `if`s and no ORM queries.** If you need one, add/extend a service.
+- **Services never raise HTTP errors.** They raise from `app.common.exceptions`: `InvalidData` (422), `NotAllowed` (403), `NotFound` (404), `Conflict` (409). The handler in `api/api.py` turns them into `{"detail": ...}`; `detail` is a string or a list of strings.
+- Services take keyword-only args (`def add_member(*, actor, email, role)`), are typed, and use `@transaction.atomic` when writing to more than one table.
+- Controllers extend `BaseController` and use `self.current_user` (never `self.context.request.user`).
+- Default API auth is JWT (`NinjaExtraAPI(auth=JWTAuth())`). Public routes need an explicit `auth=None`; authenticated routes use `permissions=[IsAuthenticated]`.
+- Status responses: `return Status(201, obj)` / `Status(204, None)` (`from ninja import Status`). Do **not** return a `(201, obj)` tuple — it's deprecated.
+- Output schemas may use resolvers (`@staticmethod def resolve_<field>(obj)`) so endpoints can return the model/queryset directly.
+- The admin also goes through services (actions, validation). Never duplicate a rule in the admin.
+
+## Multi-tenancy (critical — cross-tenant data leaks are the worst possible bug)
+- **`Company` is the tenant.** Shared schema, isolation by a `company` FK. UUID primary key. Deletion is soft (`is_active=False`).
+- **`User` is a global identity** with no role. The role lives on **`Membership`** (user + company + role), unique per pair.
+- Tenant resolution on every request: `companies.services.get_membership(user, company_id)` → the user's `Membership` (the "actor"). **Non-members get 404, never 403** (don't reveal the company exists).
+- **Every new CRM model inherits `TenantModel`** (`app/companies/tenancy.py`). It provides `company`, `created_at`, `updated_at`, and:
+  - **always** read via `Model.objects.for_tenant(actor)` or `get_for_tenant(Model, actor, pk)`. Never `Model.objects.get(pk=...)` on tenant data;
+  - `save()` / `full_clean()` reject FKs that point to another company's records. Don't bypass this with unvalidated `QuerySet.update()` / `bulk_create`.
+- Inactive users and inactive companies drop out of `Membership.objects.active()`. `ninja_jwt` rejects tokens of inactive users.
+
+## Roles and hierarchy (`app/companies/models.py`)
+Strict hierarchy: **owner (3) > admin (2) > member (1)**.
+- **Exactly one owner per company** (partial unique constraint in the DB + admin validation). Ownership changes only via `transfer_ownership` (the old owner becomes admin; demote first, then promote, in one transaction).
+- You can only manage members **strictly below** you (`actor.outranks(target)`) and only grant roles **below your own** (`actor.can_assign(role)`; owner is never granted directly).
+- The owner cannot be removed, demoted, or leave. Nobody changes their own role. Any non-owner may leave (remove themselves).
+- Update company: owner/admin (`can_manage`). Delete company (soft): owner only.
+- Deactivating a user who owns an active company → `Conflict` (transfer or delete it first).
+
+## API conventions
+- **Lists are paginated**: `response=PaginatedResponseSchema[XOut]` + `@paginated()` (from `api.pagination`), returning a **QuerySet**. Defaults: 20 per page, max 100, `?page=` / `?page_size=`, response `{count, next, previous, results}`.
+- Tenant-scoped resources are nested: `/api/companies/{company_id}/<resource>`.
+- Every route has a `url_name` (`"<resource>-<action>"`).
+- Format validation goes in schemas (e.g. `StringConstraints(strip_whitespace=True, ...)`); business validation goes in services.
+- Error messages in **English** (i18n decision pending). Code, names and docstrings in English.
+
+## Tests (mandatory for every change)
+- Every feature/fix ships with tests. Coverage is at 100% — keep it there.
+- Two levels, both required for an endpoint:
+  - **HTTP tests** — `api/tests/test_<resource>.py`. They go through the full stack (URL routing, JWT auth, schema validation, error handler) using Django's test `Client` with a real Bearer token (`api_client` / `make_api_client(user)` fixtures). Cover: no token → 401, each role → expected status, other tenant → 404, invalid input → 422, response shape.
+  - **Unit tests** — `app/<app>/tests/test_{services,models,admin}.py`. Services are tested directly (no HTTP), including the full permission matrix via `pytest.mark.parametrize` over roles (see `test_member_services.py`) and tenant isolation.
+- Admin form helpers: `app/common/tests/admin_helpers.py`.
+- Fixtures in `src/backend/conftest.py`: `password`, `make_user`, `user`, `make_api_client(user)`, `api_client`, `company`, `make_membership(user, company, role)`, `team` (owner, admin, admin2, member, member2 in company "Acme"), `admin_user` / `admin_client` (superuser `superuser@example.com` — overridden because pytest-django's `admin@example.com` clashes with `team`).
+- Autouse fixtures already set: MD5 password hasher (fast) and plain static storage (the manifest storage needs `collectstatic`).
+- To test `TenantModel` (or any abstract model), build throwaway models with `isolate_apps` + `schema_editor().create_model` (see `test_tenancy.py`). Inside `isolate_apps`, pass FK targets as **classes**, not `"app.Model"` strings.
+
+## Admin
+- Everything is registered: `User` (memberships inline; deactivate/reactivate actions via services), `Company` (owner, member count, members inline where **ownership is transferred**, soft-delete actions), `Membership`.
+- Hard delete of `Company` is disabled. An owner of an active company cannot be deleted or demoted from any screen; a bulk delete that includes one is refused as a whole (403).
+- New tenant models get an admin with `list_display`, `search_fields`, `list_filter`, `list_select_related`, plus admin tests.
+
+## Checklist: new CRM entity (e.g. Contact)
+1. `app/<app>/models.py`: `class Contact(TenantModel)`. New app → add to `INSTALLED_APPS` (`AppConfig.name = "app.<app>"`, `label = "<app>"`).
+2. `uv run python src/backend/manage.py makemigrations <app>` and review the generated file.
+3. `schemas.py`: `ContactIn`, `ContactPatch`, `ContactOut`.
+4. `services.py`: functions taking `actor: Membership`, reading via `for_tenant` / `get_for_tenant`, checking roles where needed.
+5. `api/endpoints/contacts.py`: thin controller extending `BaseController`, under `/companies/{company_id}/contacts`, paginated list. Register it in `api/api.py`.
+6. Register it in the admin.
+7. Tests: models, services (tenant isolation + permissions), HTTP endpoints, admin.
+8. Run every quality gate.
+
+## Docker and CI
+- Multi-stage `Dockerfile`; build context is the **repo root** (`docker build -f src/backend/Dockerfile .`). The builder stage uses a pinned uv with cache mounts and prunes the venv (only `pt_BR` / `en` locales, no `tests` dirs). Runtime runs as non-root `django`, with a healthcheck via `wget` on `/api/health`.
+  - **Don't prune `django/test`** from the venv: Ninja imports `django.test` at runtime.
+  - Keep the image lean: don't add system packages without a real need.
+- CI (GitHub Actions): `lint` (ruff + mypy), `test` (Postgres 19 + missing-migrations check + pytest), `docker` (build + `manage.py check` smoke test).
+
+## Don't
+- Don't put `role` on `User`, or create a direct User↔Company M2M without `Membership`.
+- Don't query tenant data without `for_tenant` / `get_for_tenant`. Don't return 403 to non-members.
+- Don't put business rules in controllers, schemas, or the admin.
+- Don't use `apt-get` in the Dockerfile (it's Alpine) or `pip install`.
+- Don't commit `src/backend/.env`, `.venv`, `staticfiles/`, `.coverage`, or `coverage.xml`.
+- Don't rewrite existing migrations. The DB is still dev-only, but treat migrations as published.
+- Don't disable lint/mypy rules to make things pass. Use a targeted `# noqa: <rule>` / `# type: ignore[<code>]` with a justification.
+
+## Known gaps (before production)
+- Production settings: HSTS, `SECURE_SSL_REDIRECT`, secure cookies, `CSRF_TRUSTED_ORIGINS`, a real e-mail backend (`MAILERS` uses the console backend). `manage.py check --deploy` currently fails; once fixed, switch the CI smoke test to `check --deploy`.
+- JWT: set token lifetimes and enable the blacklist (changing the password doesn't invalidate issued tokens).
+- Throttling on sign-up (`POST /api/users`) and login. CORS once there's a frontend.
+- Structured logging and error monitoring; `/api/health` should check the DB.
+- E-mail invites (today only existing users can be added), password reset, i18n of messages, audit log.
