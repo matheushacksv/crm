@@ -1,0 +1,13 @@
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.coverage
+**/htmlcov
+**/staticfiles
+**/.env
+**/tests
+**/conftest.py
+.git
+.python-version
+README.md

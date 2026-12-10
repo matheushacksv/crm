@@ -1,0 +1,130 @@
+from uuid import UUID
+
+from django.db import transaction
+from django.db.models import QuerySet
+
+from app.accounts.models import User
+from app.common.exceptions import Conflict, NotAllowed, NotFound
+from app.companies.models import Company, Membership, Role
+
+# ---------- Queries (tenant resolution) ----------
+
+
+def list_memberships(user: User) -> QuerySet[Membership]:
+    """The user's active companies, each with the user's role in it."""
+    return (
+        Membership.objects.active()
+        .filter(user=user)
+        .select_related("company")
+        .order_by("company__name")
+    )
+
+
+def get_membership(user: User, company_id: UUID) -> Membership:
+    """Resolve the tenant for a request. Non-members get NotFound, never
+    NotAllowed, so the API doesn't leak that a company exists."""
+    membership = list_memberships(user).filter(company_id=company_id).first()
+    if membership is None:
+        raise NotFound("Company not found.")
+    return membership
+
+
+def list_members(actor: Membership) -> QuerySet[Membership]:
+    return (
+        Membership.objects.active()
+        .filter(company_id=actor.company_id)
+        .select_related("user")
+        .order_by("user__email")
+    )
+
+
+def get_member(actor: Membership, user_id: int) -> Membership:
+    member = list_members(actor).filter(user_id=user_id).first()
+    if member is None:
+        raise NotFound("Member not found.")
+    return member
+
+
+# ---------- Company ----------
+
+
+@transaction.atomic
+def create_company(*, owner: User, name: str) -> Membership:
+    company = Company.objects.create(name=name)
+    return Membership.objects.create(user=owner, company=company, role=Role.OWNER)
+
+
+def update_company(*, actor: Membership, **fields) -> Company:
+    if not actor.can_manage:
+        raise NotAllowed("Only owners and admins can update the company.")
+    company = actor.company
+    if fields:
+        for field, value in fields.items():
+            setattr(company, field, value)
+        company.save(update_fields=[*fields, "updated_at"])
+    return company
+
+
+def deactivate_company(*, actor: Membership) -> None:
+    """Soft delete: keeps the tenant's CRM data, hides it from every member."""
+    if not actor.is_owner:
+        raise NotAllowed("Only the account owner can delete the company.")
+    set_company_active(actor.company, active=False)
+
+
+def set_company_active(company: Company, *, active: bool) -> Company:
+    """Staff-level toggle (no actor): used by the API soft delete and the admin."""
+    company.is_active = active
+    company.save(update_fields=["is_active", "updated_at"])
+    return company
+
+
+# ---------- Members ----------
+
+
+def add_member(*, actor: Membership, email: str, role: Role) -> Membership:
+    if not actor.can_manage:
+        raise NotAllowed("Only owners and admins can add members.")
+    if not actor.can_assign(role):
+        raise NotAllowed(f"You cannot add members with role '{role}'.")
+    user = User.objects.filter(email=email.strip().lower(), is_active=True).first()
+    if user is None:
+        raise NotFound("User not found.")
+    if Membership.objects.filter(company_id=actor.company_id, user=user).exists():
+        raise Conflict("User is already a member of this company.")
+    return Membership.objects.create(company_id=actor.company_id, user=user, role=role)
+
+
+def change_role(*, actor: Membership, target: Membership, role: Role) -> Membership:
+    if target.pk == actor.pk:
+        raise NotAllowed("You cannot change your own role.")
+    if target.is_owner:
+        raise NotAllowed("The account owner's role cannot be changed. Transfer ownership instead.")
+    if not actor.outranks(target) or not actor.can_assign(role):
+        raise NotAllowed("You cannot change this member's role.")
+    target.role = role
+    target.save(update_fields=["role"])
+    return target
+
+
+def remove_member(*, actor: Membership, target: Membership) -> None:
+    if target.is_owner:
+        raise NotAllowed("The account owner cannot be removed. Transfer ownership first.")
+    is_leaving = target.pk == actor.pk
+    if not is_leaving and not actor.outranks(target):
+        raise NotAllowed("You cannot remove this member.")
+    target.delete()
+
+
+@transaction.atomic
+def transfer_ownership(*, actor: Membership, target: Membership) -> Membership:
+    if not actor.is_owner:
+        raise NotAllowed("Only the account owner can transfer ownership.")
+    if target.pk == actor.pk:
+        raise Conflict("You already own this company.")
+    # Demote first: the DB allows a single owner per company.
+    actor.role = Role.ADMIN
+    actor.save(update_fields=["role"])
+    target.role = Role.OWNER
+    target.save(update_fields=["role"])
+    return target

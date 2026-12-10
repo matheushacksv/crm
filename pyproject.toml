@@ -1,0 +1,97 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "CRM backend (Django Ninja + Ninja Extra)"
+readme = "README.md"
+authors = [
+    { name = "matheus", email = "matheushacksv@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "django>=6.1.4",
+    "django-ninja>=1.8.0",
+    "django-ninja-extra>=0.31.7",
+    "django-ninja-jwt>=5.4.5",
+    "psycopg[binary]>=3.3.10",
+    "python-decouple>=3.8",
+    "gunicorn>=23.0.0",
+    "whitenoise>=6.9.0",
+]
+
+[dependency-groups]
+dev = [
+    "django-stubs[compatible-mypy]>=5.2.0",
+    "pytest>=8.4.0",
+    "pytest-django>=4.11.0",
+    "pytest-cov>=6.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "core.settings"
+pythonpath = ["src/backend"]
+testpaths = ["src/backend"]
+python_files = ["tests.py", "test_*.py", "*_tests.py"]
+addopts = "-ra --strict-markers --reuse-db"
+filterwarnings = [
+    "ignore:No directory at.*staticfiles:UserWarning",
+]
+
+[tool.coverage.run]
+source = ["src/backend"]
+omit = ["*/migrations/*", "*/tests/*", "*/conftest.py", "*/manage.py", "*/asgi.py", "*/wsgi.py"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["src/backend"]
+extend-exclude = ["**/migrations/*"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "SIM",      # simplify
+    "C4",       # comprehensions
+    "DJ",       # django
+    "PT",       # pytest style
+    "RUF",      # ruff-specific
+    "S",        # bandit (security)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106"]   # assert + hardcoded test passwords
+"**/conftest.py" = ["S105", "S106"]
+"**/models.py" = ["RUF012"]               # Django Meta.ordering/constraints lists
+
+[tool.ruff.lint.isort]
+known-first-party = ["api", "app", "core"]
+
+[tool.mypy]
+python_version = "3.13"
+mypy_path = "src/backend"
+explicit_package_bases = true
+plugins = ["mypy_django_plugin.main", "pydantic.mypy"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+no_implicit_optional = true
+exclude = ["/migrations/", "/tests/", "conftest\\.py$"]
+
+[[tool.mypy.overrides]]
+module = ["decouple.*", "ninja_jwt.*"]
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "core.settings"

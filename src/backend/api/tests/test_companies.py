@@ -1,0 +1,177 @@
+import uuid
+
+import pytest
+
+from app.companies.models import Company, Membership, Role
+
+pytestmark = pytest.mark.django_db
+
+URL = "/api/companies"
+
+
+def detail_url(company_id) -> str:
+    return f"{URL}/{company_id}"
+
+
+@pytest.fixture
+def owned_company(user, company, make_membership) -> Company:
+    make_membership(user, company, Role.OWNER)
+    return company
+
+
+@pytest.fixture
+def stranger_client(make_user, make_api_client):
+    return make_api_client(make_user("stranger@example.com"))
+
+
+@pytest.fixture
+def client_with_role(make_user, make_api_client, company, make_membership):
+    def _client(role: Role):
+        member = make_user(f"{role}@example.com")
+        make_membership(member, company, role)
+        return make_api_client(member)
+
+    return _client
+
+
+class TestAuthentication:
+    @pytest.mark.parametrize(
+        ("method", "url"),
+        [
+            ("get", URL),
+            ("post", URL),
+            ("get", detail_url(uuid.uuid4())),
+            ("patch", detail_url(uuid.uuid4())),
+            ("delete", detail_url(uuid.uuid4())),
+        ],
+    )
+    def test_requires_token(self, client, method, url):
+        response = getattr(client, method)(url, content_type="application/json")
+        assert response.status_code == 401
+
+
+class TestList:
+    def test_lists_only_my_companies_with_my_role(
+        self, api_client, user, make_user, make_membership
+    ):
+        acme = Company.objects.create(name="Acme")
+        globex = Company.objects.create(name="Globex")
+        make_membership(user, globex, Role.MEMBER)
+        make_membership(user, acme, Role.OWNER)
+        make_membership(make_user("other@example.com"), Company.objects.create(name="Hidden"))
+
+        response = api_client.get(URL)
+
+        assert response.status_code == 200
+        body = response.json()["results"]
+        assert [(c["name"], c["role"]) for c in body] == [
+            ("Acme", "owner"),
+            ("Globex", "member"),
+        ]
+        assert set(body[0]) == {"id", "name", "role", "created_at", "updated_at"}
+
+    def test_excludes_inactive_companies(self, api_client, user, make_membership):
+        make_membership(user, Company.objects.create(name="Old", is_active=False))
+        response = api_client.get(URL)
+        assert response.json()["count"] == 0
+        assert response.json()["results"] == []
+
+
+class TestCreate:
+    def test_creates_company_and_makes_me_owner(self, api_client, user):
+        response = api_client.post(URL, {"name": "  Acme  "}, content_type="application/json")
+
+        assert response.status_code == 201
+        body = response.json()
+        assert body["name"] == "Acme"
+        assert body["role"] == "owner"
+        membership = Membership.objects.get(company_id=body["id"])
+        assert membership.user == user
+        assert membership.role == Role.OWNER
+
+    @pytest.mark.parametrize("payload", [{}, {"name": ""}, {"name": "   "}, {"name": "a" * 151}])
+    def test_rejects_invalid_name(self, api_client, payload):
+        response = api_client.post(URL, payload, content_type="application/json")
+        assert response.status_code == 422
+        assert not Company.objects.exists()
+
+
+class TestRetrieve:
+    def test_member_can_retrieve(self, api_client, owned_company):
+        response = api_client.get(detail_url(owned_company.pk))
+        assert response.status_code == 200
+        assert response.json()["id"] == str(owned_company.pk)
+
+    def test_non_member_gets_404(self, stranger_client, owned_company):
+        response = stranger_client.get(detail_url(owned_company.pk))
+        assert response.status_code == 404
+
+    def test_unknown_id_gets_404(self, api_client):
+        assert api_client.get(detail_url(uuid.uuid4())).status_code == 404
+
+    def test_invalid_uuid_gets_422(self, api_client):
+        assert api_client.get(detail_url("123")).status_code == 422
+
+    def test_inactive_company_gets_404(self, api_client, owned_company):
+        owned_company.is_active = False
+        owned_company.save()
+        assert api_client.get(detail_url(owned_company.pk)).status_code == 404
+
+
+class TestUpdate:
+    @pytest.mark.parametrize("role", [Role.OWNER, Role.ADMIN])
+    def test_managers_can_update(self, client_with_role, company, role):
+        response = client_with_role(role).patch(
+            detail_url(company.pk), {"name": "Acme Corp"}, content_type="application/json"
+        )
+        assert response.status_code == 200
+        assert response.json()["name"] == "Acme Corp"
+        company.refresh_from_db()
+        assert company.name == "Acme Corp"
+
+    def test_member_cannot_update(self, client_with_role, company):
+        response = client_with_role(Role.MEMBER).patch(
+            detail_url(company.pk), {"name": "Hacked"}, content_type="application/json"
+        )
+        assert response.status_code == 403
+        company.refresh_from_db()
+        assert company.name == "Acme"
+
+    def test_non_member_gets_404(self, stranger_client, owned_company):
+        response = stranger_client.patch(
+            detail_url(owned_company.pk), {"name": "Hacked"}, content_type="application/json"
+        )
+        assert response.status_code == 404
+
+    def test_empty_payload_changes_nothing(self, api_client, owned_company):
+        response = api_client.patch(
+            detail_url(owned_company.pk), {}, content_type="application/json"
+        )
+        assert response.status_code == 200
+        assert response.json()["name"] == "Acme"
+
+    def test_rejects_blank_name(self, api_client, owned_company):
+        response = api_client.patch(
+            detail_url(owned_company.pk), {"name": " "}, content_type="application/json"
+        )
+        assert response.status_code == 422
+
+
+class TestDelete:
+    def test_owner_soft_deletes(self, api_client, owned_company):
+        response = api_client.delete(detail_url(owned_company.pk))
+
+        assert response.status_code == 204
+        owned_company.refresh_from_db()
+        assert owned_company.is_active is False
+        assert api_client.get(detail_url(owned_company.pk)).status_code == 404
+
+    @pytest.mark.parametrize("role", [Role.ADMIN, Role.MEMBER])
+    def test_non_owner_cannot_delete(self, client_with_role, company, role):
+        response = client_with_role(role).delete(detail_url(company.pk))
+        assert response.status_code == 403
+        company.refresh_from_db()
+        assert company.is_active is True
+
+    def test_non_member_gets_404(self, stranger_client, owned_company):
+        assert stranger_client.delete(detail_url(owned_company.pk)).status_code == 404

@@ -1,0 +1,23 @@
+from django.http import HttpRequest, HttpResponse
+from ninja_extra import NinjaExtraAPI
+from ninja_jwt.authentication import JWTAuth
+from ninja_jwt.controller import NinjaJWTDefaultController
+
+from api.endpoints.companies import CompanyController
+from api.endpoints.health import HealthController
+from api.endpoints.users import UserController
+from app.common.exceptions import ServiceError
+
+api = NinjaExtraAPI(title="CRM", version="0.0.1", auth=JWTAuth())
+
+api.register_controllers(
+    HealthController,
+    NinjaJWTDefaultController,
+    UserController,
+    CompanyController,
+)
+
+
+@api.exception_handler(ServiceError)
+def handle_service_error(request: HttpRequest, exc: ServiceError) -> HttpResponse:
+    return api.create_response(request, {"detail": exc.detail}, status=exc.status_code)

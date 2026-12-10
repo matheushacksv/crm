@@ -1,0 +1,187 @@
+import pytest
+
+from app.companies.models import Company, Membership, Role
+
+pytestmark = pytest.mark.django_db
+
+
+def members_url(company) -> str:
+    return f"/api/companies/{company.pk}/members"
+
+
+def member_url(company, membership) -> str:
+    return f"{members_url(company)}/{membership.user_id}"
+
+
+def transfer_url(company) -> str:
+    return f"/api/companies/{company.pk}/transfer-ownership"
+
+
+@pytest.fixture
+def as_(team, make_api_client):
+    """`as_("admin")` -> API client authenticated as that team member."""
+    return lambda key: make_api_client(team[key].user)
+
+
+class TestListMembers:
+    def test_any_member_can_list(self, as_, company):
+        response = as_("member").get(members_url(company))
+        assert response.status_code == 200
+        body = response.json()["results"]
+        assert [m["email"] for m in body] == sorted(m["email"] for m in body)
+        assert {m["role"] for m in body} == {"owner", "admin", "member"}
+        assert set(body[0]) == {"user_id", "email", "name", "role", "joined_at"}
+
+    def test_non_member_gets_404(self, team, company, make_user, make_api_client):
+        stranger = make_api_client(make_user("stranger@example.com"))
+        assert stranger.get(members_url(company)).status_code == 404
+
+    def test_does_not_leak_other_tenants(self, as_, company, make_user, make_membership):
+        other = Company.objects.create(name="Globex")
+        make_membership(make_user("other@example.com"), other)
+        emails = [m["email"] for m in as_("owner").get(members_url(company)).json()["results"]]
+        assert "other@example.com" not in emails
+
+
+class TestAddMember:
+    def test_admin_adds_member(self, as_, company, make_user):
+        make_user("new@example.com")
+        response = as_("admin").post(
+            members_url(company),
+            {"email": "  NEW@example.com "},
+            content_type="application/json",
+        )
+        assert response.status_code == 201
+        assert response.json()["role"] == "member"
+
+    def test_admin_cannot_add_admin(self, as_, company, make_user):
+        make_user("new@example.com")
+        response = as_("admin").post(
+            members_url(company),
+            {"email": "new@example.com", "role": "admin"},
+            content_type="application/json",
+        )
+        assert response.status_code == 403
+        assert "detail" in response.json()
+
+    def test_member_cannot_add(self, as_, company, make_user):
+        make_user("new@example.com")
+        response = as_("member").post(
+            members_url(company), {"email": "new@example.com"}, content_type="application/json"
+        )
+        assert response.status_code == 403
+
+    def test_unknown_user_gets_404(self, as_, company):
+        response = as_("owner").post(
+            members_url(company), {"email": "ghost@example.com"}, content_type="application/json"
+        )
+        assert response.status_code == 404
+
+    def test_existing_member_gets_409(self, as_, company):
+        response = as_("owner").post(
+            members_url(company), {"email": "member@example.com"}, content_type="application/json"
+        )
+        assert response.status_code == 409
+
+    def test_invalid_role_gets_422(self, as_, company):
+        response = as_("owner").post(
+            members_url(company),
+            {"email": "x@example.com", "role": "god"},
+            content_type="application/json",
+        )
+        assert response.status_code == 422
+
+
+class TestChangeRole:
+    def test_owner_promotes_member(self, as_, team, company):
+        response = as_("owner").patch(
+            member_url(company, team["member"]), {"role": "admin"}, content_type="application/json"
+        )
+        assert response.status_code == 200
+        assert response.json()["role"] == "admin"
+
+    def test_admin_cannot_demote_owner(self, as_, team, company):
+        response = as_("admin").patch(
+            member_url(company, team["owner"]), {"role": "member"}, content_type="application/json"
+        )
+        assert response.status_code == 403
+        team["owner"].refresh_from_db()
+        assert team["owner"].role == Role.OWNER
+
+    def test_cannot_promote_to_owner(self, as_, team, company):
+        response = as_("owner").patch(
+            member_url(company, team["admin"]), {"role": "owner"}, content_type="application/json"
+        )
+        assert response.status_code == 403
+
+    def test_unknown_member_gets_404(self, as_, company, make_user):
+        outsider = make_user("out@example.com")
+        response = as_("owner").patch(
+            f"{members_url(company)}/{outsider.pk}",
+            {"role": "member"},
+            content_type="application/json",
+        )
+        assert response.status_code == 404
+
+
+class TestRemoveMember:
+    def test_admin_cannot_remove_owner(self, as_, team, company):
+        response = as_("admin").delete(member_url(company, team["owner"]))
+        assert response.status_code == 403
+        assert Membership.objects.filter(pk=team["owner"].pk).exists()
+
+    def test_admin_cannot_remove_other_admin(self, as_, team, company):
+        response = as_("admin").delete(member_url(company, team["admin2"]))
+        assert response.status_code == 403
+
+    def test_owner_removes_admin(self, as_, team, company):
+        response = as_("owner").delete(member_url(company, team["admin"]))
+        assert response.status_code == 204
+        assert not Membership.objects.filter(pk=team["admin"].pk).exists()
+
+    def test_member_can_leave(self, as_, team, company):
+        response = as_("member").delete(member_url(company, team["member"]))
+        assert response.status_code == 204
+        assert as_("member").get(members_url(company)).status_code == 404
+
+    def test_owner_cannot_leave(self, as_, team, company):
+        response = as_("owner").delete(member_url(company, team["owner"]))
+        assert response.status_code == 403
+
+
+class TestTransferOwnership:
+    def test_owner_transfers(self, as_, team, company):
+        response = as_("owner").post(
+            transfer_url(company),
+            {"user_id": team["admin"].user_id},
+            content_type="application/json",
+        )
+        assert response.status_code == 200
+        assert response.json()["role"] == "owner"
+        team["owner"].refresh_from_db()
+        assert team["owner"].role == Role.ADMIN
+        # New owner can now delete the company; old owner no longer can.
+        assert as_("owner").delete(f"/api/companies/{company.pk}").status_code == 403
+
+    def test_admin_cannot_transfer(self, as_, team, company):
+        response = as_("admin").post(
+            transfer_url(company),
+            {"user_id": team["admin"].user_id},
+            content_type="application/json",
+        )
+        assert response.status_code == 403
+
+    def test_transfer_to_self_gets_409(self, as_, team, company):
+        response = as_("owner").post(
+            transfer_url(company),
+            {"user_id": team["owner"].user_id},
+            content_type="application/json",
+        )
+        assert response.status_code == 409
+
+    def test_transfer_to_non_member_gets_404(self, as_, company, make_user):
+        outsider = make_user("out@example.com")
+        response = as_("owner").post(
+            transfer_url(company), {"user_id": outsider.pk}, content_type="application/json"
+        )
+        assert response.status_code == 404
