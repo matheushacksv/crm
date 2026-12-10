@@ -1,0 +1,85 @@
+from django.db import models
+from django.db.models.functions import Lower
+
+from app.companies.tenancy import TenantModel
+
+
+class FieldEntity(models.TextChoices):
+    PERSON = "person"
+    CORPORATION = "corporation"
+    DEAL = "deal"
+
+
+class FieldType(models.TextChoices):
+    TEXT = "text"
+    LONG_TEXT = "long_text"
+    NUMBER = "number"
+    MONEY = "money"
+    DATE = "date"
+    BOOLEAN = "boolean"
+    SINGLE_OPTION = "single_option"
+    MULTIPLE_OPTIONS = "multiple_options"
+    USER = "user"
+
+
+OPTION_TYPES = {FieldType.SINGLE_OPTION, FieldType.MULTIPLE_OPTIONS}
+
+
+class FieldDefinition(TenantModel):
+    """A company-defined extra field on people, corporations or deals.
+
+    Values are stored in a JSONB `custom_fields` column of the entity, keyed by
+    `key`. The key is generated once and never changes or gets reused.
+    """
+
+    entity = models.CharField(max_length=20, choices=FieldEntity.choices)
+    name = models.CharField(max_length=100)
+    key = models.SlugField(max_length=50, editable=False)
+    field_type = models.CharField(max_length=20, choices=FieldType.choices)
+    is_required = models.BooleanField(default=False)
+    # Services keep positions of alive fields contiguous (0..n-1) per entity.
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["entity", "position", "pk"]
+        constraints = [
+            # Over ALL rows, deleted included: stored values of a deleted field
+            # must never be reinterpreted by a new field with the same key.
+            models.UniqueConstraint(
+                fields=["company", "entity", "key"],
+                name="unique_field_key_per_company_entity",
+                violation_error_message="A field with this key already exists.",
+            ),
+            models.UniqueConstraint(
+                Lower("name"),
+                "company",
+                "entity",
+                condition=models.Q(deleted_at__isnull=True),
+                name="unique_alive_field_name_per_company_entity",
+                violation_error_message="A field with this name already exists.",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class FieldOption(TenantModel):
+    field = models.ForeignKey(FieldDefinition, on_delete=models.CASCADE, related_name="options")
+    label = models.CharField(max_length=100)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["field", "position", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("label"),
+                "field",
+                condition=models.Q(deleted_at__isnull=True),
+                name="unique_alive_option_label_per_field",
+                violation_error_message="An option with this label already exists.",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.label
