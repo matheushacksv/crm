@@ -21,7 +21,6 @@ api.register_controllers(
     PipelineController,
     TagController,
     PersonController,
-    PersonController,
 )
 
 
