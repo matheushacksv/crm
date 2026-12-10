@@ -1,0 +1,120 @@
+from datetime import datetime
+from typing import Annotated
+
+from ninja import FilterLookup, Schema
+from pydantic import Field, StringConstraints, model_validator
+
+from app.common.filters import TenantFilter
+from app.people.models import EmailType, PhoneType
+
+PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+Cpf = Annotated[str, StringConstraints(max_length=14)]
+# email-validator is not installed: the service validates the format.
+EmailAddress = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)
+]
+PhoneNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+
+
+class PhoneIn(Schema):
+    number: PhoneNumber
+    type: PhoneType = PhoneType.MOBILE
+    is_primary: bool = False
+
+
+class EmailIn(Schema):
+    email: EmailAddress
+    type: EmailType = EmailType.WORK
+    is_primary: bool = False
+
+
+class PersonIn(Schema):
+    name: PersonName
+    cpf: Cpf = ""
+    owner_id: int | None = None
+    tag_ids: list[int] = Field(default_factory=list)
+    phones: list[PhoneIn] = Field(default_factory=list)
+    emails: list[EmailIn] = Field(default_factory=list)
+
+
+class PersonPatch(Schema):
+    """Send only what changes. Lists replace the whole list; `owner_id: null` clears the owner."""
+
+    name: PersonName | None = None
+    cpf: Cpf | None = None
+    owner_id: int | None = None
+    tag_ids: list[int] | None = None
+    phones: list[PhoneIn] | None = None
+    emails: list[EmailIn] | None = None
+
+    @model_validator(mode="after")
+    def _reject_null(self) -> "PersonPatch":
+        for field in self.model_fields_set - {"owner_id"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
+
+class PhoneOut(Schema):
+    number: str
+    type: str
+    is_primary: bool
+
+
+class EmailOut(Schema):
+    email: str
+    type: str
+    is_primary: bool
+
+
+class TagRefOut(Schema):
+    id: int
+    name: str
+    color: str
+
+
+class PersonOut(Schema):
+    id: int
+    name: str
+    first_name: str
+    last_name: str
+    cpf: str
+    owner_id: int | None
+    tags: list[TagRefOut]
+    phones: list[PhoneOut]
+    emails: list[EmailOut]
+    created_at: datetime
+    updated_at: datetime
+    open_deals_count: int
+    won_deals_count: int
+    lost_deals_count: int
+    closed_deals_count: int
+    activities_count: int
+    done_activities_count: int
+    pending_activities_count: int
+    email_messages_count: int
+    next_activity_at: datetime | None
+    last_activity_at: datetime | None
+    last_email_received_at: datetime | None
+    last_email_sent_at: datetime | None
+    last_activity_updated_at: datetime | None
+    last_activity_deleted_at: datetime | None
+    last_activity_updated_by_id: int | None
+    last_activity_deleted_by_id: int | None
+
+    @staticmethod
+    def resolve_tags(obj):
+        return obj.tags.all()
+
+    @staticmethod
+    def resolve_phones(obj):
+        return obj.phones.all()
+
+    @staticmethod
+    def resolve_emails(obj):
+        return obj.emails.all()
+
+
+class PersonFilter(TenantFilter):
+    owner_id: Annotated[int | None, FilterLookup("owner_id")] = None
+    tag_id: Annotated[int | None, FilterLookup("tags__id")] = None

@@ -168,7 +168,9 @@ def _queryset(actor: Membership) -> QuerySet[Person]:
 
 def list_people(actor: Membership, *, filters: Q | None = None) -> QuerySet[Person]:
     qs = _queryset(actor)
-    return qs.filter(filters) if filters is not None else qs
+    # distinct: searching across phones/emails joins would otherwise repeat a person
+    qs = qs.filter(filters) if filters is not None else qs
+    return qs.distinct()
 
 
 def get_person(actor: Membership, person_id: int) -> Person:
