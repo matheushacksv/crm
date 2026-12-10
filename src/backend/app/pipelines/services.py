@@ -12,13 +12,23 @@ from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
 from app.common.exceptions import Conflict, InvalidData, NotAllowed, NotFound
-from app.companies.models import Membership
+from app.companies.models import Company, Membership
 from app.companies.tenancy import get_for_tenant
 from app.pipelines.models import Pipeline, Stage
 
 DUPLICATE_NAME = "A pipeline with this name already exists."
 LAST_STAGE = "A pipeline must have at least one stage."
 STAGE_FIELDS = frozenset({"name", "probability", "rotting_days"})
+
+# Seeded into every new company so the funnel works out of the box.
+DEFAULT_PIPELINE_NAME = "Sales"
+DEFAULT_STAGES: tuple[tuple[str, int], ...] = (
+    ("Qualified", 10),
+    ("Contact made", 20),
+    ("Demo scheduled", 40),
+    ("Proposal made", 60),
+    ("Negotiations started", 80),
+)
 
 
 # ---------- helpers ----------
@@ -119,6 +129,21 @@ def create_pipeline(*, actor: Membership, name: str, stages: Sequence[str]) -> P
     for position, stage_name in enumerate(stage_names):
         Stage.objects.create(
             company=actor.company, pipeline=pipeline, name=stage_name, position=position
+        )
+    return pipeline
+
+
+@transaction.atomic
+def create_default_pipeline(company: Company) -> Pipeline:
+    """Staff-level (no actor): seed a new company's first pipeline."""
+    pipeline = Pipeline.objects.create(company=company, name=DEFAULT_PIPELINE_NAME)
+    for position, (name, probability) in enumerate(DEFAULT_STAGES):
+        Stage.objects.create(
+            company=company,
+            pipeline=pipeline,
+            name=name,
+            probability=probability,
+            position=position,
         )
     return pipeline
 

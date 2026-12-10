@@ -89,6 +89,22 @@ class TestCreate:
         assert membership.user == user
         assert membership.role == Role.OWNER
 
+    def test_new_company_comes_with_the_default_pipeline(self, api_client):
+        company_id = api_client.post(URL, {"name": "Acme"}, content_type="application/json").json()[
+            "id"
+        ]
+        response = api_client.get(f"{detail_url(company_id)}/pipelines")
+        assert response.status_code == 200
+        [pipeline] = response.json()["results"]
+        assert pipeline["name"] == "Sales"
+        assert [s["name"] for s in pipeline["stages"]] == [
+            "Qualified",
+            "Contact made",
+            "Demo scheduled",
+            "Proposal made",
+            "Negotiations started",
+        ]
+
     @pytest.mark.parametrize("payload", [{}, {"name": ""}, {"name": "   "}, {"name": "a" * 151}])
     def test_rejects_invalid_name(self, api_client, payload):
         response = api_client.post(URL, payload, content_type="application/json")

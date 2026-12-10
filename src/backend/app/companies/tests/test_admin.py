@@ -5,6 +5,7 @@ from django.urls import reverse
 from app.common.tests.admin_helpers import inline_data, membership_rows
 from app.companies.admin import CompanyAdmin, MembershipAdmin
 from app.companies.models import Company, Membership, Role
+from app.pipelines.models import Pipeline
 
 pytestmark = pytest.mark.django_db
 
@@ -93,6 +94,17 @@ class TestCompanyMembersInline:
         response = admin_client.get(change_url(company))
         assert response.status_code == 200
         assert "owner@example.com" in response.content.decode()
+
+    def test_adding_a_company_seeds_the_default_pipeline(self, admin_client):
+        data = {"name": "Initech", "is_active": "on", **inline_data("memberships", [], 0)}
+        response = admin_client.post(reverse("admin:companies_company_add"), data)
+        assert response.status_code == 302
+        company = Company.objects.get(name="Initech")
+        assert Pipeline.objects.filter(company=company).count() == 1
+
+    def test_editing_a_company_does_not_seed_another_pipeline(self, admin_client, company):
+        post_company(admin_client, company, [], initial=0, name="Acme Corp")
+        assert not Pipeline.objects.filter(company=company).exists()
 
     def test_saves_company_without_members(self, admin_client, company):
         response = post_company(admin_client, company, [], initial=0, name="Acme Corp")

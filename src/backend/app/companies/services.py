@@ -6,6 +6,7 @@ from django.db.models import Q, QuerySet
 from app.accounts.models import User
 from app.common.exceptions import Conflict, NotAllowed, NotFound
 from app.companies.models import Company, Membership, Role
+from app.pipelines.services import create_default_pipeline
 
 # ---------- Queries (tenant resolution) ----------
 
@@ -52,7 +53,9 @@ def get_member(actor: Membership, user_id: int) -> Membership:
 @transaction.atomic
 def create_company(*, owner: User, name: str) -> Membership:
     company = Company.objects.create(name=name)
-    return Membership.objects.create(user=owner, company=company, role=Role.OWNER)
+    membership = Membership.objects.create(user=owner, company=company, role=Role.OWNER)
+    create_default_pipeline(company)
+    return membership
 
 
 def update_company(*, actor: Membership, **fields) -> Company:

@@ -6,6 +6,7 @@ import pytest
 from app.common.exceptions import NotAllowed, NotFound
 from app.companies import services
 from app.companies.models import Company, Membership, Role
+from app.pipelines.models import Pipeline
 
 pytestmark = pytest.mark.django_db
 
@@ -16,6 +17,20 @@ class TestCreateCompany:
         assert membership.company.name == "Acme"
         assert membership.user == user
         assert membership.role == Role.OWNER
+
+    def test_seeds_the_default_pipeline(self, user):
+        membership = services.create_company(owner=user, name="Acme")
+        assert Pipeline.objects.for_tenant(membership).count() == 1
+
+    def test_pipeline_failure_rolls_back_the_company(self, user):
+        with (
+            mock.patch.object(
+                services, "create_default_pipeline", side_effect=RuntimeError("boom")
+            ),
+            pytest.raises(RuntimeError),
+        ):
+            services.create_company(owner=user, name="Acme")
+        assert not Company.objects.exists()
 
     def test_is_atomic(self, user):
         with (
