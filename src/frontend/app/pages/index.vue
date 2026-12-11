@@ -30,7 +30,7 @@
         <section
           v-for="stage in pipeline?.stages ?? []"
           :key="stage.id"
-          class="flex min-h-0 min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
+          class="group flex min-h-0 min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
           :class="overStage === stage.id ? 'ring-2 ring-primary' : ''"
           data-testid="stage-column"
           @dragover.prevent="overStage = stage.id"
@@ -46,7 +46,20 @@
             </p>
           </header>
 
-          <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-testid="stage-cards">
+          <!-- Shown on hover (and on keyboard focus); always takes its space so cards don't jump. -->
+          <UButton
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="soft"
+            size="xs"
+            block
+            :aria-label="`Novo negócio em ${stage.name}`"
+            class="opacity-0 transition-opacity group-hover:opacity-60 hover:opacity-100 focus-visible:opacity-100"
+            data-testid="stage-add"
+            @click="openCreate(stage.id)"
+          />
+
+          <div class="scrollbar-none flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-testid="stage-cards">
             <NuxtLink
               v-for="deal in dealsByStage.get(stage.id) ?? []"
               :key="deal.id"
@@ -72,6 +85,14 @@
           </div>
         </section>
       </div>
+
+      <DealCreateModal
+        v-if="pipeline && createStage !== null"
+        v-model:open="createOpen"
+        :pipeline-id="pipeline.id"
+        :stage-id="createStage"
+        @created="refreshNuxtData('funnel-board')"
+      />
     </template>
   </UDashboardPanel>
 </template>
@@ -108,6 +129,14 @@ useHead({ title: 'Funil | CRM' })
 
 const api = useApi()
 const toast = useToast()
+
+const createOpen = ref(false)
+const createStage = ref<number | null>(null)
+
+function openCreate(stageId: number) {
+  createStage.value = stageId
+  createOpen.value = true
+}
 const { company } = useCompany()
 
 // shortcut: shows the first pipeline only; add a pipeline picker when companies use several.

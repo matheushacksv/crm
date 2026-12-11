@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import IndexPage from '~/pages/index.vue'
+import DealCreateModal from '~/components/DealCreateModal.vue'
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
@@ -136,6 +137,17 @@ describe('funnel page', () => {
 
     expect(cardsIn(wrapper, 0)).toEqual(['Negócio 1'])
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
+  })
+
+  it('opens the new deal modal on the stage whose + was clicked', async () => {
+    mockApi()
+    const wrapper = await mountBoard()
+
+    expect(wrapper.findComponent(DealCreateModal).exists()).toBe(false)
+    await wrapper.findAll('[data-testid="stage-add"]')[1]!.trigger('click')
+
+    const modal = wrapper.findComponent(DealCreateModal)
+    expect(modal.props()).toMatchObject({ open: true, pipelineId: 7, stageId: 2 })
   })
 
   it('tells the user when there is no company', async () => {
