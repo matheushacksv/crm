@@ -70,8 +70,8 @@ class CompanyAdmin(admin.ModelAdmin):
     list_display = ("name", "owner_email", "members_count", "is_active", "created_at")
     list_filter = ("is_active", "created_at")
     search_fields = ("name", "=id", "memberships__user__email")
-    readonly_fields = ("id", "created_at", "updated_at")
-    fields = ("id", "name", "is_active", "created_at", "updated_at")
+    readonly_fields = ("id", "deal_card", "created_at", "updated_at")
+    fields = ("id", "name", "is_active", "deal_card", "created_at", "updated_at")
     date_hierarchy = "created_at"
     inlines = (CompanyMembershipInline,)
     actions = ("deactivate_companies", "reactivate_companies")
