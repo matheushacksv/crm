@@ -32,9 +32,27 @@ const DEAL = {
   created_at: '2026-12-10T12:00:00Z'
 }
 
+function activity(id: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    type: { id: 1, name: 'Ligação', icon: 'phone' },
+    subject: `Atividade ${id}`,
+    due_date: '2026-12-01',
+    due_time: null,
+    priority: '',
+    owner_name: 'Bia',
+    done: false,
+    ...overrides
+  }
+}
+
+let ACTIVITIES: ReturnType<typeof activity>[] = []
+
 function mockApi(patch = vi.fn((_url: string, opts: { body: { stage_id: number } }) => ({ ...DEAL, stage_id: opts.body.stage_id }))) {
   request.mockImplementation((url: string, opts?: { method?: string, body: { stage_id: number } }) => {
+    if (url.startsWith('/companies/c1/activities/') && opts?.method === 'PATCH') return {}
     if (opts?.method === 'PATCH') return patch(url, opts)
+    if (url === '/companies/c1/activities') return { count: ACTIVITIES.length, next: null, previous: null, results: ACTIVITIES }
     if (url === '/companies/c1/deals/5') return DEAL
     if (url === '/companies/c1/pipelines/7') return PIPELINE
     throw new Error(`unexpected ${url}`)
@@ -57,6 +75,7 @@ describe('deal page', () => {
     request.mockReset()
     toastAdd.mockReset()
     clearNuxtData()
+    ACTIVITIES = []
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
   })
 
@@ -103,5 +122,68 @@ describe('deal page', () => {
 
     expect(stageButtons(wrapper)[1]!.attributes('aria-current')).toBe('step')
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
+  })
+})
+
+describe('deal page activities', () => {
+  beforeEach(() => {
+    request.mockReset()
+    toastAdd.mockReset()
+    clearNuxtData()
+    ACTIVITIES = []
+    useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
+  })
+
+  it('loads the deal activities, split into pending and completed', async () => {
+    ACTIVITIES = [
+      activity(1, { subject: 'Ligar', priority: 'high' }),
+      activity(2, { subject: 'Enviar proposta', done: true })
+    ]
+    mockApi()
+
+    const wrapper = await mountDeal()
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: '5', page_size: 100 } })
+    const section = wrapper.find('[data-testid="activities"]')
+    expect(section.findAll('h3').map(h => h.text())).toEqual(['Pendentes', 'Concluídas'])
+    const rows = section.findAll('[data-testid="activity-row"]')
+    expect(rows.map(r => r.text())).toEqual([expect.stringContaining('Ligar'), expect.stringContaining('Enviar proposta')])
+    expect(rows[0]!.text()).toContain('Alta')
+    // 2026-12-01 is in the past: the pending one is overdue (red), the completed one is muted.
+    expect(rows[0]!.find('[data-testid="activity-due"]').classes()).toContain('text-error')
+    expect(rows[1]!.find('[data-testid="activity-due"]').classes()).toContain('text-muted')
+  })
+
+  it('says when there is no activity', async () => {
+    mockApi()
+
+    const wrapper = await mountDeal()
+
+    expect(wrapper.find('[data-testid="activities"]').text()).toContain('Nenhuma atividade ainda.')
+  })
+
+  it('completes an activity from its checkbox and reloads the list', async () => {
+    ACTIVITIES = [activity(1)]
+    mockApi()
+    const wrapper = await mountDeal()
+
+    ACTIVITIES = [activity(1, { done: true })]
+    await wrapper.find('[data-testid="activity-done"]').trigger('click')
+    await flushPromises()
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities/1', { method: 'PATCH', body: { done: true } })
+    expect(wrapper.find('[data-testid="activities"] h3').text()).toBe('Concluídas')
+  })
+
+  it('warns when completing fails', async () => {
+    ACTIVITIES = [activity(1)]
+    mockApi()
+    const wrapper = await mountDeal()
+    request.mockRejectedValueOnce(new Error('boom'))
+
+    await wrapper.find('[data-testid="activity-done"]').trigger('click')
+    await flushPromises()
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível atualizar a atividade', color: 'error' }))
   })
 })
