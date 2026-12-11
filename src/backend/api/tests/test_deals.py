@@ -31,8 +31,11 @@ SHAPE = {
     "pipeline_id",
     "stage_id",
     "person_id",
+    "person_name",
     "corporation_id",
+    "corporation_name",
     "owner_id",
+    "owner_name",
     "tags",
     "won_at",
     "lost_at",
@@ -199,6 +202,9 @@ class TestShape:
         assert out["person_id"] == payload["person_id"]
         assert out["corporation_id"] == corporation.pk
         assert out["owner_id"] == team["owner"].user_id
+        assert out["person_name"] == "Ann"
+        assert out["corporation_name"] == "Acme SA"
+        assert out["owner_name"] == team["owner"].user.email  # no name: falls back to e-mail
         assert out["tags"] == [{"id": tag.pk, "name": "Hot", "color": tag.color}]
         assert out["stage_changed_at"] is not None
         assert out["won_at"] is out["lost_at"] is out["closed_at"] is None
@@ -441,3 +447,65 @@ class TestDetailUpdateDelete:
         assert client.delete(detail_url(company, deal)).status_code == 204
         assert client.get(detail_url(company, deal)).status_code == 404
         assert client.get(list_url(company)).json()["count"] == 0
+
+
+class TestCardNames:
+    def test_owner_name_and_missing_links(self, as_, team, company, payload, corporation):
+        team["admin"].user.name = "Bia Souza"
+        team["admin"].user.save()
+        body = {**payload, "person_id": None, "corporation_id": corporation.pk}
+        body["owner_id"] = team["admin"].user_id
+        out = as_("owner").post(list_url(company), body, content_type=JSON).json()
+        assert out["owner_name"] == "Bia Souza"
+        assert out["person_name"] is None
+        assert out["corporation_name"] == "Acme SA"
+
+    def test_no_owner(self, as_, company, deal):
+        out = patch(as_("owner"), company, deal, {"owner_id": None})
+        assert out.json()["owner_name"] is None
+
+
+def summary_url(company) -> str:
+    return f"{list_url(company)}/summary"
+
+
+class TestSummary:
+    def test_needs_a_token(self, client, company):
+        assert client.get(summary_url(company)).status_code == 401
+
+    def test_non_member_gets_404(self, stranger, company):
+        assert stranger.get(summary_url(company)).status_code == 404
+
+    @pytest.mark.parametrize("role", ALL_ROLES)
+    def test_counts_and_totals_per_stage(self, as_, team, company, pipe, deal, role, other_tenant):
+        pipeline, stages = pipe
+        tag = deal_tag(team["owner"])
+        for value in ("100.50", "200"):
+            services.create_deal(
+                actor=team["owner"],
+                name="More",
+                value=Decimal(value),
+                pipeline_id=pipeline.pk,
+                stage_id=stages[1].pk,
+                person_id=deal.person_id,
+                tag_ids=[tag.pk],
+            )
+        response = as_(role).get(summary_url(company), {"pipeline_id": pipeline.pk})
+        assert response.status_code == 200
+        assert response.json() == [
+            {"stage_id": stages[0].pk, "count": 1, "total_value": "0.00"},
+            {"stage_id": stages[1].pk, "count": 2, "total_value": "300.50"},
+        ]
+
+    def test_uses_the_deal_filters(self, as_, team, company, pipe, deal):
+        _, stages = pipe
+        tag = deal_tag(team["owner"])
+        other = deal_tag(team["owner"], "Cold")
+        services.update_deal(actor=team["owner"], deal_id=deal.pk, tag_ids=[tag.pk, other.pk])
+        client = as_("owner")
+        # Two tags on one deal must not count it twice.
+        assert client.get(summary_url(company), {"tag_id": tag.pk}).json() == [
+            {"stage_id": stages[0].pk, "count": 1, "total_value": "0.00"}
+        ]
+        assert client.get(summary_url(company), {"status": "won"}).json() == []
+        assert client.get(summary_url(company), {"status": "bogus"}).status_code == 422
