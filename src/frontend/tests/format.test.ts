@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMoney, parseMoney } from '~/utils/format'
+import { formatMoney, formatPhone, parseMoney } from '~/utils/format'
 
 describe('formatMoney', () => {
   it('formats the API decimal string as BRL', () => {
@@ -23,5 +23,15 @@ describe('parseMoney', () => {
 
   it.each(['abc', '-10', '1,234', '10,', '1,2,3', '12345678901234'])('rejects %j', (input) => {
     expect(parseMoney(input)).toBeNull()
+  })
+})
+
+describe('formatPhone', () => {
+  it.each([
+    ['+5511987654321', '(11) 98765-4321'],
+    ['+551133334444', '(11) 3333-4444'],
+    ['+14155550100', '+14155550100']
+  ])('shows %j as %j', (input, expected) => {
+    expect(formatPhone(input)).toBe(expected)
   })
 })

@@ -18,25 +18,58 @@
           data-testid="deal-create-error"
         />
 
-        <UFormField label="Título" name="name" required>
-          <UInput v-model="state.name" placeholder="Ex.: Implantação CRM" autofocus class="w-full" />
-        </UFormField>
+        <div>
+          <UFormField label="Título" name="name" required>
+            <UInput v-model="state.name" placeholder="Ex.: Implantação CRM" autofocus class="w-full" />
+          </UFormField>
+          <UButton
+            v-if="!showTags"
+            label="Etiqueta"
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="link"
+            size="xs"
+            class="mt-1 px-0"
+            data-testid="show-tags"
+            @click="showTags = true; tagsOpen = true"
+          />
+        </div>
 
-        <UFormField label="Valor (R$)" name="value">
-          <UInput
-            v-model="state.value"
-            inputmode="decimal"
-            placeholder="0,00"
+        <UFormField v-if="showTags" label="Etiquetas" name="tag_ids">
+          <USelectMenu
+            v-model="state.tag_ids"
+            v-model:open="tagsOpen"
+            :items="tagItems"
+            value-key="value"
+            multiple
+            :create-item="{ when: 'always', position: 'bottom' }"
+            placeholder="Selecione ou crie"
             class="w-full"
+            @create="createTag"
           />
         </UFormField>
 
         <UFormField label="Pessoa" name="person" description="Pessoa e/ou empresa: informe ao menos uma.">
-          <ContactPicker v-model="state.person" resource="people" placeholder="Buscar ou criar pessoa" />
+          <ContactPicker
+            v-model="state.person"
+            resource="people"
+            placeholder="Buscar ou criar pessoa"
+            @update:model-value="mirrorTitle = false"
+          />
+          <ContactDetails
+            v-model:phones="state.personExtra.phones"
+            v-model:emails="state.personExtra.emails"
+            :contact="state.person"
+          />
         </UFormField>
 
         <UFormField label="Empresa" name="corporation">
           <ContactPicker v-model="state.corporation" resource="corporations" placeholder="Buscar ou criar empresa" />
+          <ContactDetails
+            v-model:phones="state.corporationExtra.phones"
+            v-model:emails="state.corporationExtra.emails"
+            :contact="state.corporation"
+          />
         </UFormField>
 
         <div class="grid gap-4 sm:grid-cols-2">
@@ -58,13 +91,11 @@
           <USelect v-model="state.owner_id" :items="ownerItems" class="w-full" />
         </UFormField>
 
-        <UFormField label="Etiquetas" name="tag_ids">
-          <USelectMenu
-            v-model="state.tag_ids"
-            :items="tagItems"
-            value-key="value"
-            multiple
-            placeholder="Nenhuma"
+        <UFormField label="Valor (R$)" name="value">
+          <UInput
+            v-model="state.value"
+            inputmode="decimal"
+            placeholder="0,00"
             class="w-full"
           />
         </UFormField>
@@ -112,6 +143,12 @@ interface Tag {
   name: string
 }
 
+/** Phones/e-mails typed in the modal, to add to the picked person or corporation on save. */
+interface ContactExtra {
+  phones: string[]
+  emails: string[]
+}
+
 const props = defineProps<{ pipelineId: number, stageId: number }>()
 const emit = defineEmits<{ created: [] }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -121,13 +158,14 @@ const toast = useToast()
 const { user } = useAuth()
 const { company } = useCompany()
 
-
 function blankState() {
   return {
     name: '',
     value: '',
     person: undefined as ContactPick | undefined,
     corporation: undefined as ContactPick | undefined,
+    personExtra: { phones: [], emails: [] } as ContactExtra,
+    corporationExtra: { phones: [], emails: [] } as ContactExtra,
     pipeline_id: props.pipelineId,
     stage_id: props.stageId,
     owner_id: user.value?.id,
@@ -137,8 +175,12 @@ function blankState() {
 
 const state = reactive(blankState())
 const saving = ref(false)
-const form = useTemplateRef("form")
+const form = useTemplateRef('form')
 const errorMessage = ref('')
+const showTags = ref(false)
+const tagsOpen = ref(false)
+// The title is copied into "Pessoa" (as a new person) until the user picks a person themselves.
+const mirrorTitle = ref(true)
 
 const pipelines = ref<Pipeline[]>([])
 const members = ref<Member[]>([])
@@ -156,6 +198,8 @@ watch(open, async (isOpen) => {
   if (!isOpen || !company.value) return
   Object.assign(state, blankState())
   errorMessage.value = ''
+  showTags.value = false
+  mirrorTitle.value = true
   const base = `/companies/${company.value.id}`
   const query = { page_size: 100 }
   try {
@@ -173,6 +217,12 @@ watch(open, async (isOpen) => {
   }
 }, { immediate: true })
 
+watch(() => state.name, (name) => {
+  if (!mirrorTitle.value) return
+  const personName = name.trim()
+  state.person = personName ? { id: null, name: personName, phones: [], emails: [] } : undefined
+})
+
 // Picking a person or corporation (also by "create") clears the "one of the two" error.
 watch(() => [state.person, state.corporation], () => {
   form.value?.validate({ name: 'person', silent: true })
@@ -180,6 +230,26 @@ watch(() => [state.person, state.corporation], () => {
 
 function onPipelineChange(pipelineId: number) {
   state.stage_id = pipelines.value.find(p => p.id === pipelineId)?.stages[0]?.id ?? state.stage_id
+}
+
+/** Creates a deal tag from the menu's search text and selects it (an existing name is just selected). */
+async function createTag(name: string) {
+  const clean = name.trim()
+  if (!clean || !company.value) return
+  try {
+    let tag = tags.value.find(t => t.name.toLowerCase() === clean.toLowerCase())
+    if (!tag) {
+      tag = await api.request<Tag>(`/companies/${company.value.id}/tags`, {
+        method: 'POST',
+        body: { name: clean, entity: 'deal' }
+      })
+      tags.value = [...tags.value, tag]
+    }
+    if (!state.tag_ids.includes(tag.id)) state.tag_ids = [...state.tag_ids, tag.id]
+  }
+  catch (error) {
+    toast.add({ title: 'Não foi possível criar a etiqueta', description: apiErrorMessage(error), color: 'error' })
+  }
 }
 
 function validate(values: Partial<typeof state>): FormError[] {
@@ -194,16 +264,29 @@ function validate(values: Partial<typeof state>): FormError[] {
   return errors
 }
 
-/** An existing pick keeps its id; a new one is created first (name only). */
-async function resolveId(pick: ContactPick | undefined, resource: 'people' | 'corporations'): Promise<number | null> {
+/**
+ * Returns the id of the picked person/corporation, creating it first when new.
+ * Phones/e-mails typed in the modal go with the creation, or are appended to an existing record.
+ * The pick is updated after each request, so a retry after a failed deal save repeats nothing.
+ */
+async function saveContact(
+  pick: ContactPick | undefined,
+  extra: ContactExtra,
+  resource: 'people' | 'corporations'
+): Promise<number | null> {
   if (!pick) return null
-  if (pick.id !== null) return pick.id
-  const created = await api.request<{ id: number }>(`/companies/${company.value!.id}/${resource}`, {
-    method: 'POST',
-    body: { name: pick.name }
-  })
-  pick.id = created.id // a retry after a failed deal save won't create it twice
-  return created.id
+  const newPhones = extra.phones.map(n => n.trim()).filter(Boolean).map(number => ({ number }))
+  const newEmails = extra.emails.map(e => e.trim()).filter(Boolean).map(email => ({ email }))
+  if (pick.id !== null && !newPhones.length && !newEmails.length) return pick.id
+
+  const url = `/companies/${company.value!.id}/${resource}`
+  const body = { phones: [...pick.phones, ...newPhones], emails: [...pick.emails, ...newEmails] }
+  const saved = pick.id === null
+    ? await api.request<ContactPick>(url, { method: 'POST', body: { name: pick.name, ...body } })
+    : await api.request<ContactPick>(`${url}/${pick.id}`, { method: 'PATCH', body })
+  Object.assign(pick, { id: saved.id, phones: saved.phones, emails: saved.emails })
+  Object.assign(extra, { phones: [], emails: [] })
+  return saved.id
 }
 
 async function onSubmit() {
@@ -218,8 +301,8 @@ async function onSubmit() {
       stage_id: state.stage_id,
       owner_id: state.owner_id ?? null,
       tag_ids: state.tag_ids,
-      person_id: await resolveId(state.person, 'people'),
-      corporation_id: await resolveId(state.corporation, 'corporations')
+      person_id: await saveContact(state.person, state.personExtra, 'people'),
+      corporation_id: await saveContact(state.corporation, state.corporationExtra, 'corporations')
     }
     await api.request(`/companies/${company.value.id}/deals`, { method: 'POST', body })
     open.value = false
