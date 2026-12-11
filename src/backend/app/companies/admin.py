@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Count, OuterRef, Subquery
 from django.forms.models import BaseInlineFormSet
 
+from app.activities.services import create_default_activity_types
 from app.companies import services
 from app.companies.models import Company, Membership, Role
 from app.pipelines.services import create_default_pipeline
@@ -105,6 +106,7 @@ class CompanyAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
         if not change:
             create_default_pipeline(obj)
+            create_default_activity_types(obj)
 
     def save_formset(self, request, form, formset, change):
         instances = formset.save(commit=False)
