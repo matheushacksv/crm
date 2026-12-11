@@ -1,8 +1,11 @@
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import UApp from '@nuxt/ui/components/App.vue'
+import { defineComponent, h } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import IndexPage from '~/pages/index.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
+import DealCardSettingsModal from '~/components/DealCardSettingsModal.vue'
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
@@ -22,8 +25,23 @@ const PIPELINE = {
 }
 
 function deal(id: number, stageId: number, extra = {}) {
-  return { id, name: `Negócio ${id}`, stage_id: stageId, person_name: null, corporation_name: null, owner_name: null, ...extra }
+  return {
+    id,
+    name: `Negócio ${id}`,
+    value: '1500.00',
+    stage_id: stageId,
+    person_name: null,
+    corporation_name: null,
+    owner_name: null,
+    tags: [],
+    stage_changed_at: null,
+    created_at: '2026-12-01T12:00:00Z',
+    updated_at: '2026-12-01T12:00:00Z',
+    ...extra
+  }
 }
+
+const TAGS = [{ id: 5, name: 'Quente', color: '#ef4444' }, { id: 6, name: 'Indicação', color: '#808080' }]
 
 /** Answers the funnel's GETs; PATCH succeeds unless `patch` is overridden. */
 function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn() } = {}) {
@@ -37,8 +55,11 @@ function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, tot
   return patch
 }
 
+// UApp provides what the card tooltips need, as in the real app.
+const Board = defineComponent(() => () => h(UApp, null, () => h(IndexPage)))
+
 async function mountBoard() {
-  const wrapper = await mountSuspended(IndexPage)
+  const wrapper = await mountSuspended(Board)
   await flushPromises()
   return wrapper
 }
@@ -137,6 +158,49 @@ describe('funnel page', () => {
 
     expect(cardsIn(wrapper, 0)).toEqual(['Negócio 1'])
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
+  })
+
+  it('shows the deal tags as color bars, with the default card fields', async () => {
+    mockApi({ deals: [deal(1, 1, { tags: TAGS, corporation_name: 'Acme SA', owner_name: 'Bia' })] })
+    const wrapper = await mountBoard()
+
+    const bars = wrapper.findAll('[data-testid="deal-card-tags"] span')
+    expect(bars.map(b => b.attributes('aria-label'))).toEqual(['Etiqueta Quente', 'Etiqueta Indicação'])
+    expect(bars[0]!.attributes('style')).toContain('background-color: #ef4444')
+    const card = wrapper.find('[data-testid="deal-card"]').text()
+    expect(card).toContain('Acme SA')
+    expect(card).toContain('Bia')
+    expect(card).not.toContain('R$')
+  })
+
+  it('shows on the card only the fields of the company layout', async () => {
+    useCompany().company.value = { ...ACME, deal_card: { card: ['value'], tooltip: [] } }
+    mockApi({ deals: [deal(1, 1, { tags: TAGS, corporation_name: 'Acme SA', owner_name: 'Bia' })] })
+    const wrapper = await mountBoard()
+
+    expect(wrapper.find('[data-testid="deal-card-tags"]').exists()).toBe(false)
+    const card = wrapper.find('[data-testid="deal-card"]').text()
+    expect(card).toContain('R$')
+    expect(card).not.toContain('Acme SA')
+    expect(card).not.toContain('Bia')
+  })
+
+  it('lets owners and admins open the card settings', async () => {
+    mockApi()
+    const wrapper = await mountBoard()
+
+    await wrapper.find('[data-testid="customize-cards"]').trigger('click')
+
+    expect(wrapper.findComponent(DealCardSettingsModal).props('open')).toBe(true)
+  })
+
+  it('hides the card settings from members', async () => {
+    useCompany().company.value = { ...ACME, role: 'member' }
+    mockApi()
+    const wrapper = await mountBoard()
+
+    expect(wrapper.find('[data-testid="customize-cards"]').exists()).toBe(false)
+    expect(wrapper.findComponent(DealCardSettingsModal).exists()).toBe(false)
   })
 
   it('opens the new deal modal on the stage whose + was clicked', async () => {
