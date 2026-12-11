@@ -148,7 +148,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Activity, DueStatus } from '~/utils/activities'
+import type { Activity } from '~/utils/activities'
 
 interface Stage {
   id: number
@@ -218,7 +218,6 @@ function isReached(stage: Stage): boolean {
   return !!current && stage.position <= current.position
 }
 
-const DUE_CLASSES: Record<DueStatus, string> = { overdue: 'text-error', today: 'text-success', later: 'text-muted' }
 
 const { data: activities, refresh: refreshActivities } = useAsyncData(
   () => `deal-activities-${dealId.value}`,

@@ -47,6 +47,8 @@ export interface BoardDeal {
   owner_name: string | null
   tags: DealTag[]
   stage_changed_at: string | null
+  next_activity_date: string | null // earliest pending activity
+  next_activity_time: string | null
   created_at: string
   updated_at: string
 }

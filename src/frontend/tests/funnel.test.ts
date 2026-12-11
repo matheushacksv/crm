@@ -35,6 +35,8 @@ function deal(id: number, stageId: number, extra = {}) {
     owner_name: null,
     tags: [],
     stage_changed_at: null,
+    next_activity_date: null,
+    next_activity_time: null,
     created_at: '2026-12-01T12:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
     ...extra
@@ -183,6 +185,14 @@ describe('funnel page', () => {
     expect(card).toContain('R$')
     expect(card).not.toContain('Acme SA')
     expect(card).not.toContain('Bia')
+  })
+
+  it('marks each card with its next activity status', async () => {
+    mockApi({ deals: [deal(1, 1), deal(2, 1, { next_activity_date: '2020-01-01' })] })
+    const wrapper = await mountBoard()
+
+    const icons = wrapper.findAll('[data-testid="deal-card"] [data-testid="deal-activity-icon"]')
+    expect(icons.map(i => i.attributes('data-status'))).toEqual(['none', 'overdue'])
   })
 
   it('lets owners and admins open the card settings', async () => {
