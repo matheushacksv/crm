@@ -5,12 +5,12 @@ permissions will be added in a later PR. All reads go through
 `for_tenant` / `get_for_tenant`.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Count, Q, QuerySet, Sum
 from django.utils import timezone
 
 from app.common.exceptions import Conflict, InvalidData, NotFound
@@ -138,6 +138,20 @@ def _queryset(actor: Membership) -> QuerySet[Deal]:
 def list_deals(actor: Membership, *, filters: Q | None = None) -> QuerySet[Deal]:
     qs = _queryset(actor)
     return qs.filter(filters) if filters is not None else qs
+
+
+def summarize_deals(actor: Membership, *, filters: Q | None = None) -> list[Mapping[str, Any]]:
+    """Deal count and total value per stage, for the kanban column headers."""
+    # Filter first, then aggregate over distinct deals: a tag filter joins tags and
+    # would otherwise count a deal once per matching row.
+    matching = list_deals(actor, filters=filters).values("pk")
+    return list(
+        Deal.objects.for_tenant(actor)
+        .filter(pk__in=matching)
+        .values("stage_id")
+        .annotate(count=Count("pk"), total_value=Sum("value"))
+        .order_by("stage_id")
+    )
 
 
 def get_deal(actor: Membership, deal_id: int) -> Deal:

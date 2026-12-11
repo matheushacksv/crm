@@ -60,8 +60,11 @@ class DealOut(Schema):
     pipeline_id: int
     stage_id: int
     person_id: int | None
+    person_name: str | None
     corporation_id: int | None
+    corporation_name: str | None
     owner_id: int | None
+    owner_name: str | None
     tags: list[TagRefOut]
     won_at: datetime | None
     lost_at: datetime | None
@@ -85,6 +88,25 @@ class DealOut(Schema):
     @staticmethod
     def resolve_tags(obj):
         return obj.tags.all()
+
+    # Names for the kanban card, so the client needs no extra request per card.
+    @staticmethod
+    def resolve_person_name(obj):
+        return obj.person.name if obj.person else None
+
+    @staticmethod
+    def resolve_corporation_name(obj):
+        return obj.corporation.name if obj.corporation else None
+
+    @staticmethod
+    def resolve_owner_name(obj):
+        return (obj.owner.name or obj.owner.email) if obj.owner else None
+
+
+class StageSummaryOut(Schema):
+    stage_id: int
+    count: int
+    total_value: Decimal
 
 
 class DealFilter(TenantFilter):

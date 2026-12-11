@@ -431,3 +431,25 @@ class TestRestore:
         corp_services.delete_corporation(actor=team["owner"], corporation_id=corporation.pk)
         with pytest.raises(Conflict, match=r"Restore the person or corporation first."):
             services.restore_deal(Deal.all_objects.get(pk=d.pk))
+
+
+class TestSummarize:
+    def test_groups_per_stage_with_filters_and_tenant_isolation(self, team, pipe, deal, outsider):
+        from django.db.models import Q
+
+        pipeline, stages = pipe
+        services.create_deal(
+            actor=team["owner"],
+            name="Second",
+            value=Decimal("10"),
+            pipeline_id=pipeline.pk,
+            stage_id=stages[0].pk,
+            person_id=deal.person_id,
+        )
+        assert services.summarize_deals(team["member"]) == [
+            {"stage_id": stages[0].pk, "count": 2, "total_value": Decimal("10.00")}
+        ]
+        assert services.summarize_deals(team["owner"], filters=Q(name="Second")) == [
+            {"stage_id": stages[0].pk, "count": 1, "total_value": Decimal("10.00")}
+        ]
+        assert services.summarize_deals(outsider) == []
