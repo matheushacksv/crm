@@ -26,6 +26,8 @@ export function useAuth() {
       skipAuth: true
     })
     tokens.setTokens({ access: pair.access, refresh: pair.refresh })
+    // A new session may be another user: drop the previous one's active company.
+    useCompany().company.value = null
     try {
       await fetchUser()
     }

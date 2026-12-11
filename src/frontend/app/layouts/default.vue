@@ -1,5 +1,74 @@
 <template>
-  <div class="min-h-screen bg-neutral-50 dark:bg-neutral-950">
+  <UDashboardGroup unit="rem">
+    <UDashboardSidebar
+      collapsible
+      :default-size="16"
+      :min-size="14"
+      :max-size="20"
+      :ui="{ footer: 'border-t border-default' }">
+      <template #header="{ collapsed }">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <AppLogo class="h-5 w-auto shrink-0" />
+          <span v-if="!collapsed" class="truncate font-semibold text-highlighted">
+            {{ company?.name ?? 'CRM' }}
+          </span>
+        </div>
+      </template>
+
+      <template #default="{ collapsed }">
+        <UNavigationMenu
+          :collapsed="collapsed"
+          :items="navItems"
+          orientation="vertical"
+        />
+      </template>
+
+      <template #footer="{ collapsed }">
+        <div class="flex w-full items-center gap-2" :class="collapsed ? 'flex-col' : ''">
+          <UUser
+            v-if="!collapsed"
+            :name="user?.name || user?.email"
+            :description="user?.name ? user.email : undefined"
+            class="min-w-0 flex-1"
+            :ui="{ wrapper: 'min-w-0', name: 'truncate', description: 'truncate' }"
+          />
+          <UColorModeButton />
+          <UButton
+            icon="i-lucide-log-out"
+            color="neutral"
+            variant="ghost"
+            aria-label="Sair"
+            :loading="loggingOut"
+            @click="onLogout"
+          />
+        </div>
+      </template>
+    </UDashboardSidebar>
+
     <slot />
-  </div>
+  </UDashboardGroup>
 </template>
+
+<script setup lang="ts">
+import type { NavigationMenuItem } from '@nuxt/ui'
+
+const { user, logout } = useAuth()
+const { company } = useCompany()
+
+const navItems: NavigationMenuItem[] = [
+  { label: 'Funil', icon: 'i-lucide-kanban', to: '/' }
+]
+
+const loggingOut = ref(false)
+
+async function onLogout() {
+  loggingOut.value = true
+  try {
+    await logout()
+    await navigateTo('/login')
+  }
+  finally {
+    loggingOut.value = false
+  }
+}
+</script>
