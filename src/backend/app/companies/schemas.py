@@ -1,13 +1,33 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from ninja import FilterSchema, Schema
-from pydantic import StringConstraints
+from pydantic import StringConstraints, field_validator
 
-from app.companies.models import Membership, Role
+from app.companies.models import Membership, Role, default_deal_card
 
 CompanyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
+
+
+DealCardField = Literal["tags", "contact", "owner", "value"]
+DealTooltipField = Literal[
+    "tags", "value", "contact", "owner", "stage_time", "created_at", "updated_at"
+]
+
+
+class DealCardLayout(Schema):
+    """Deal fields shown on funnel cards and tooltips (the title is always shown)."""
+
+    card: list[DealCardField]
+    tooltip: list[DealTooltipField]
+
+    @field_validator("card", "tooltip")
+    @classmethod
+    def no_duplicates(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Fields must not repeat.")
+        return value
 
 
 class CompanyIn(Schema):
@@ -16,12 +36,14 @@ class CompanyIn(Schema):
 
 class CompanyPatch(Schema):
     name: CompanyName | None = None
+    deal_card: DealCardLayout | None = None
 
 
 class CompanyOut(Schema):
     id: UUID
     name: str
     role: Role
+    deal_card: DealCardLayout
     created_at: datetime
     updated_at: datetime
 
@@ -33,6 +55,11 @@ class CompanyOut(Schema):
     @staticmethod
     def resolve_name(obj: Membership) -> str:
         return obj.company.name
+
+    @staticmethod
+    def resolve_deal_card(obj: Membership) -> DealCardLayout:
+        # A stored dict missing a key falls back to the default for that key.
+        return DealCardLayout(**{**default_deal_card(), **obj.company.deal_card})
 
     @staticmethod
     def resolve_created_at(obj: Membership) -> datetime:

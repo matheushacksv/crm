@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 
-from app.companies.models import Company, Membership, Role
+from app.companies.models import Company, Membership, Role, default_deal_card
 
 pytestmark = pytest.mark.django_db
 
@@ -68,7 +68,8 @@ class TestList:
             ("Acme", "owner"),
             ("Globex", "member"),
         ]
-        assert set(body[0]) == {"id", "name", "role", "created_at", "updated_at"}
+        assert set(body[0]) == {"id", "name", "role", "deal_card", "created_at", "updated_at"}
+        assert body[0]["deal_card"] == default_deal_card()
 
     def test_excludes_inactive_companies(self, api_client, user, make_membership):
         make_membership(user, Company.objects.create(name="Old", is_active=False))
@@ -117,6 +118,7 @@ class TestRetrieve:
         response = api_client.get(detail_url(owned_company.pk))
         assert response.status_code == 200
         assert response.json()["id"] == str(owned_company.pk)
+        assert response.json()["deal_card"] == default_deal_card()
 
     def test_non_member_gets_404(self, stranger_client, owned_company):
         response = stranger_client.get(detail_url(owned_company.pk))
@@ -171,6 +173,57 @@ class TestUpdate:
             detail_url(owned_company.pk), {"name": " "}, content_type="application/json"
         )
         assert response.status_code == 422
+
+
+LAYOUT = {"card": ["value", "tags"], "tooltip": ["created_at", "tags", "updated_at"]}
+
+
+class TestUpdateDealCard:
+    def patch(self, client, company, payload):
+        return client.patch(detail_url(company.pk), payload, content_type="application/json")
+
+    @pytest.mark.parametrize("role", [Role.OWNER, Role.ADMIN])
+    def test_managers_save_the_layout_keeping_order(self, client_with_role, company, role):
+        response = self.patch(client_with_role(role), company, {"deal_card": LAYOUT})
+        assert response.status_code == 200
+        assert response.json()["deal_card"] == LAYOUT
+        company.refresh_from_db()
+        assert company.deal_card == LAYOUT
+
+    def test_empty_lists_are_allowed(self, client_with_role, company):
+        layout = {"card": [], "tooltip": []}
+        response = self.patch(client_with_role(Role.OWNER), company, {"deal_card": layout})
+        assert response.status_code == 200
+        assert response.json()["deal_card"] == layout
+
+    def test_member_gets_403(self, client_with_role, company):
+        response = self.patch(client_with_role(Role.MEMBER), company, {"deal_card": LAYOUT})
+        assert response.status_code == 403
+        company.refresh_from_db()
+        assert company.deal_card == default_deal_card()
+
+    def test_non_member_gets_404(self, stranger_client, owned_company):
+        response = self.patch(stranger_client, owned_company, {"deal_card": LAYOUT})
+        assert response.status_code == 404
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            {"card": ["nope"], "tooltip": []},
+            {"card": ["stage_time"], "tooltip": []},
+            {"card": [], "tooltip": ["title"]},
+            {"card": ["tags", "tags"], "tooltip": []},
+            {"card": [], "tooltip": ["value", "value"]},
+            {"card": []},
+        ],
+    )
+    def test_invalid_layout_gets_422(self, api_client, owned_company, layout):
+        assert self.patch(api_client, owned_company, {"deal_card": layout}).status_code == 422
+
+    def test_patching_only_the_name_keeps_the_layout(self, api_client, owned_company):
+        self.patch(api_client, owned_company, {"deal_card": LAYOUT})
+        response = self.patch(api_client, owned_company, {"name": "Renamed"})
+        assert response.json()["deal_card"] == LAYOUT
 
 
 class TestDelete:
