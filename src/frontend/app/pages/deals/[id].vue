@@ -66,12 +66,90 @@
             </div>
           </dl>
         </UCard>
+
+        <UCard data-testid="activities">
+          <template #header>
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-semibold text-highlighted">
+                Atividades
+              </h2>
+              <UButton
+                label="Agendar atividade"
+                icon="i-lucide-plus"
+                size="sm"
+                data-testid="new-activity"
+                @click="editActivity(null)"
+              />
+            </div>
+          </template>
+
+          <p v-if="!activities?.length" class="text-sm text-muted">
+            Nenhuma atividade ainda.
+          </p>
+
+          <section v-for="group in activityGroups" :key="group.label" class="not-first:mt-4">
+            <h3 class="text-xs font-medium text-muted">
+              {{ group.label }}
+            </h3>
+            <ul class="divide-y divide-default">
+              <li
+                v-for="activity in group.items"
+                :key="activity.id"
+                class="flex items-center gap-3 py-2"
+                data-testid="activity-row"
+              >
+                <UCheckbox
+                  :model-value="activity.done"
+                  :aria-label="activity.done ? 'Reabrir atividade' : 'Concluir atividade'"
+                  data-testid="activity-done"
+                  @update:model-value="toggleDone(activity)"
+                />
+                <UIcon :name="activityIcon(activity.type.icon)" :title="activity.type.name" class="size-4 shrink-0 text-muted" />
+                <button
+                  type="button"
+                  class="min-w-0 flex-1 truncate text-start text-sm hover:underline"
+                  :class="activity.done ? 'text-muted line-through' : 'text-highlighted'"
+                  @click="editActivity(activity)"
+                >
+                  {{ activity.subject }}
+                </button>
+                <UBadge
+                  v-if="activity.priority"
+                  :label="PRIORITY_LABELS[activity.priority]"
+                  :color="activity.priority === 'high' ? 'error' : 'neutral'"
+                  variant="subtle"
+                  size="sm"
+                />
+                <span v-if="activity.owner_name" class="hidden truncate text-xs text-muted sm:inline">
+                  {{ activity.owner_name }}
+                </span>
+                <span
+                  class="shrink-0 text-xs"
+                  :class="activity.done ? 'text-muted' : DUE_CLASSES[dueStatus(activity.due_date, activity.due_time)]"
+                  data-testid="activity-due"
+                >
+                  {{ formatDue(activity.due_date, activity.due_time) }}
+                </span>
+              </li>
+            </ul>
+          </section>
+        </UCard>
+
+        <ActivityModal
+          v-model:open="activityOpen"
+          :deal-id="data.deal.id"
+          :activity="editing"
+          @saved="refreshActivities()"
+          @deleted="refreshActivities()"
+        />
       </template>
     </template>
   </UDashboardPanel>
 </template>
 
 <script setup lang="ts">
+import type { Activity, DueStatus } from '~/utils/activities'
+
 interface Stage {
   id: number
   name: string
@@ -138,6 +216,47 @@ const details = computed(() => {
 function isReached(stage: Stage): boolean {
   const current = data.value?.pipeline.stages.find(s => s.id === data.value?.deal.stage_id)
   return !!current && stage.position <= current.position
+}
+
+const DUE_CLASSES: Record<DueStatus, string> = { overdue: 'text-error', today: 'text-success', later: 'text-muted' }
+
+const { data: activities, refresh: refreshActivities } = useAsyncData(
+  () => `deal-activities-${dealId.value}`,
+  async () => {
+    if (!company.value) return []
+    const page = await api.request<Page<Activity>>(`/companies/${company.value.id}/activities`, {
+      query: { deal_id: dealId.value, page_size: 100 }
+    })
+    return page.results
+  },
+  { watch: [company], default: () => [] }
+)
+
+const activityGroups = computed(() => [
+  { label: 'Pendentes', items: activities.value.filter(a => !a.done) },
+  { label: 'Concluídas', items: activities.value.filter(a => a.done) }
+].filter(group => group.items.length))
+
+const activityOpen = ref(false)
+const editing = ref<Activity | null>(null)
+
+function editActivity(activity: Activity | null) {
+  editing.value = activity
+  activityOpen.value = true
+}
+
+async function toggleDone(activity: Activity) {
+  if (!company.value) return
+  try {
+    await api.request(`/companies/${company.value.id}/activities/${activity.id}`, {
+      method: 'PATCH',
+      body: { done: !activity.done }
+    })
+    await refreshActivities()
+  }
+  catch (err) {
+    toast.add({ title: 'Não foi possível atualizar a atividade', description: apiErrorMessage(err), color: 'error' })
+  }
 }
 
 const saving = ref(false)
