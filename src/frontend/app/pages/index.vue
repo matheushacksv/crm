@@ -17,25 +17,58 @@
       />
 
       <UAlert
-        v-else-if="error"
+        v-else-if="error || boardError"
         color="error"
         variant="subtle"
         icon="i-lucide-circle-alert"
-        :description="apiErrorMessage(error)"
+        :description="apiErrorMessage(error || boardError)"
       />
 
-      <USkeleton v-else-if="status === 'pending'" class="h-64 w-full" />
+      <USkeleton v-else-if="status === 'pending' || boardStatus === 'pending'" class="h-64 w-full" />
 
       <div v-else class="flex h-full gap-4 overflow-x-auto pb-2">
         <section
           v-for="stage in pipeline?.stages ?? []"
           :key="stage.id"
-          class="flex w-72 shrink-0 flex-col rounded-lg bg-elevated/50 p-3"
+          class="flex w-72 shrink-0 flex-col gap-3 rounded-lg bg-elevated/50 p-3 transition-shadow"
+          :class="overStage === stage.id ? 'ring-2 ring-primary' : ''"
           data-testid="stage-column"
+          @dragover.prevent="overStage = stage.id"
+          @dragleave="overStage = null"
+          @drop.prevent="onDrop(stage.id)"
         >
-          <h2 class="text-sm font-semibold text-highlighted">
-            {{ stage.name }}
-          </h2>
+          <header>
+            <h2 class="text-sm font-semibold text-highlighted">
+              {{ stage.name }}
+            </h2>
+            <p class="text-xs text-muted" data-testid="stage-summary">
+              {{ summaryText(stage.id) }}
+            </p>
+          </header>
+
+          <div class="flex flex-1 flex-col gap-2 overflow-y-auto">
+            <article
+              v-for="deal in dealsByStage.get(stage.id) ?? []"
+              :key="deal.id"
+              draggable="true"
+              class="cursor-grab rounded-md border border-default bg-default p-3 shadow-xs active:cursor-grabbing"
+              :class="dragging === deal.id ? 'opacity-50' : ''"
+              data-testid="deal-card"
+              @dragstart="onDragStart($event, deal)"
+              @dragend="dragging = null"
+            >
+              <p class="font-medium text-highlighted">
+                {{ deal.name }}
+              </p>
+              <p v-if="contactText(deal)" class="text-sm text-muted">
+                {{ contactText(deal) }}
+              </p>
+              <p v-if="deal.owner_name" class="mt-2 flex items-center gap-1 text-xs text-muted">
+                <UIcon name="i-lucide-user" class="shrink-0" />
+                <span class="truncate">{{ deal.owner_name }}</span>
+              </p>
+            </article>
+          </div>
         </section>
       </div>
     </template>
@@ -55,9 +88,25 @@ interface Pipeline {
   stages: Stage[]
 }
 
+interface Deal {
+  id: number
+  name: string
+  stage_id: number
+  person_name: string | null
+  corporation_name: string | null
+  owner_name: string | null
+}
+
+interface StageSummary {
+  stage_id: number
+  count: number
+  total_value: string
+}
+
 useHead({ title: 'Funil | CRM' })
 
 const api = useApi()
+const toast = useToast()
 const { company } = useCompany()
 
 // shortcut: shows the first pipeline only; add a pipeline picker when companies use several.
@@ -70,4 +119,70 @@ const { data: pipeline, status, error } = await useAsyncData(
   },
   { watch: [company] }
 )
+
+// shortcut: loads the 100 newest open deals; columns need paging past that.
+// The summary counts every deal, so the column header stays right.
+const { data: board, status: boardStatus, error: boardError } = await useAsyncData(
+  'funnel-board',
+  async () => {
+    if (!company.value || !pipeline.value) return null
+    const url = `/companies/${company.value.id}/deals`
+    const query = { pipeline_id: pipeline.value.id, status: 'open' }
+    const [deals, summary] = await Promise.all([
+      api.request<Page<Deal>>(url, { query: { ...query, page_size: 100 } }),
+      api.request<StageSummary[]>(`${url}/summary`, { query })
+    ])
+    return { deals: deals.results, summary }
+  },
+  { watch: [pipeline] }
+)
+
+const dealsByStage = computed(() => {
+  const groups = new Map<number, Deal[]>()
+  for (const deal of board.value?.deals ?? []) {
+    groups.set(deal.stage_id, [...(groups.get(deal.stage_id) ?? []), deal])
+  }
+  return groups
+})
+
+function summaryText(stageId: number): string {
+  const row = board.value?.summary.find(s => s.stage_id === stageId)
+  const count = row?.count ?? 0
+  return `${count} ${count === 1 ? 'negócio' : 'negócios'} · ${formatMoney(row?.total_value ?? 0)}`
+}
+
+function contactText(deal: Deal): string {
+  return [deal.corporation_name, deal.person_name].filter(Boolean).join(' · ')
+}
+
+// shortcut: native drag and drop has no touch support; the deal page's stage bar covers phones.
+const dragging = ref<number | null>(null)
+const overStage = ref<number | null>(null)
+
+function onDragStart(event: DragEvent, deal: Deal) {
+  dragging.value = deal.id
+  // Firefox only starts a drag when data is set.
+  event.dataTransfer?.setData('text/plain', String(deal.id))
+}
+
+async function onDrop(stageId: number) {
+  const deal = board.value?.deals.find(d => d.id === dragging.value)
+  dragging.value = null
+  overStage.value = null
+  if (!deal || !company.value || deal.stage_id === stageId) return
+
+  const from = deal.stage_id
+  deal.stage_id = stageId // optimistic: the card moves at once
+  try {
+    await api.request(`/companies/${company.value.id}/deals/${deal.id}`, {
+      method: 'PATCH',
+      body: { stage_id: stageId }
+    })
+    await refreshNuxtData('funnel-board')
+  }
+  catch (err) {
+    deal.stage_id = from
+    toast.add({ title: 'Não foi possível mover o negócio', description: apiErrorMessage(err), color: 'error' })
+  }
+}
 </script>
