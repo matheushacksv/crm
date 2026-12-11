@@ -16,3 +16,9 @@ export function parseMoney(input: string): string | null {
   else if (/^\d{1,3}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, '') // "1.500" is thousands
   return /^\d{1,13}(\.\d{1,2})?$/.test(text) ? text : null
 }
+
+/** Brazilian numbers as stored by the API ("+5511987654321") read as "(11) 98765-4321"; others stay as stored. */
+export function formatPhone(number: string): string {
+  const br = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(number)
+  return br ? `(${br[1]}) ${br[2]}-${br[3]}` : number
+}
