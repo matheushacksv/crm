@@ -179,16 +179,45 @@ describe('deal create modal', () => {
 
     await type(TITLE, 'Renovação')
     await click('add-phone')
-    await type('Telefone', '3333-4444')
+    await type('Telefone', '(11) 3333-4444')
     await submit()
 
     expect(writes).toHaveBeenNthCalledWith(1, '/companies/c1/people/8', {
       method: 'PATCH',
-      body: { phones: [...ANA.phones, { number: '3333-4444' }], emails: [] }
+      body: { phones: [...ANA.phones, { number: '(11) 3333-4444' }], emails: [] }
     })
     expect(writes).toHaveBeenNthCalledWith(2, '/companies/c1/deals', expect.objectContaining({
       body: expect.objectContaining({ person_id: 8 })
     }))
+  })
+
+  it('blocks letters in the phone and validates phone and e-mail before saving', async () => {
+    const writes = mockApi()
+    const wrapper = await mountModal()
+
+    await type(TITLE, 'Carlos Mendes')
+    await click('add-phone')
+    await click('add-email')
+    const letter = new InputEvent('beforeinput', { data: 'a', cancelable: true })
+    const digit = new InputEvent('beforeinput', { data: '9', cancelable: true })
+    inputs('Telefone')[0]!.dispatchEvent(letter)
+    inputs('Telefone')[0]!.dispatchEvent(digit)
+    expect([letter.defaultPrevented, digit.defaultPrevented]).toEqual([true, false])
+
+    await type('Telefone', '(11) 98765-43')
+    await type('E-mail', 'noasei')
+    await submit()
+
+    const text = document.body.textContent
+    expect(text).toContain('Telefone inválido')
+    expect(text).toContain('E-mail inválido')
+    expect(writes).not.toHaveBeenCalled()
+
+    await pick(wrapper, 0, ACME) // a picked contact with blank extra inputs is fine
+    await type('Telefone', '')
+    await type('E-mail', '')
+    await submit()
+    expect(writes).toHaveBeenCalled()
   })
 
   it('opens the tag modal from the menu and selects the created tag; an existing name is just selected', async () => {

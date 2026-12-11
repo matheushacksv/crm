@@ -78,6 +78,7 @@
           <ContactDetails
             v-model:phones="state.personExtra.phones"
             v-model:emails="state.personExtra.emails"
+            name="personExtra"
             :contact="state.person"
           />
         </UFormField>
@@ -87,6 +88,7 @@
           <ContactDetails
             v-model:phones="state.corporationExtra.phones"
             v-model:emails="state.corporationExtra.emails"
+            name="corporationExtra"
             :contact="state.corporation"
           />
         </UFormField>
@@ -279,6 +281,21 @@ function validate(values: Partial<typeof state>): FormError[] {
   if (!values.name?.trim()) errors.push({ name: 'name', message: 'Informe o título.' })
   if (parseMoney(values.value ?? '') === null) {
     errors.push({ name: 'value', message: 'Informe um valor válido, ex.: 2.500,75.' })
+  }
+  // Blank inputs are skipped on save; extras of a cleared contact are hidden and unused.
+  for (const key of ['person', 'corporation'] as const) {
+    const extra = values[`${key}Extra`]
+    if (!values[key] || !extra) continue
+    extra.phones.forEach((phone, i) => {
+      if (phone.trim() && !isValidPhone(phone)) {
+        errors.push({ name: `${key}Extra.phones.${i}`, message: 'Telefone inválido, ex.: (11) 98765-4321.' })
+      }
+    })
+    extra.emails.forEach((email, i) => {
+      if (email.trim() && !isValidEmail(email)) {
+        errors.push({ name: `${key}Extra.emails.${i}`, message: 'E-mail inválido, ex.: nome@empresa.com.br.' })
+      }
+    })
   }
   if (!values.person && !values.corporation) {
     errors.push({ name: 'person', message: 'Informe uma pessoa ou uma empresa.' })

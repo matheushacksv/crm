@@ -12,16 +12,19 @@
       <span class="truncate">{{ line.text }}</span>
     </p>
 
-    <div v-for="(_, i) in phones" :key="`phone-${i}`" class="flex gap-1">
-      <UInput
-        v-model="phones[i]"
-        icon="i-lucide-phone"
-        placeholder="Telefone"
-        inputmode="tel"
-        size="sm"
-        class="flex-1"
-        :aria-label="`Novo telefone de ${contact.name}`"
-      />
+    <div v-for="(_, i) in phones" :key="`phone-${i}`" class="flex items-start gap-1">
+      <UFormField :name="`${name}.phones.${i}`" class="flex-1">
+        <UInput
+          v-model="phones[i]"
+          icon="i-lucide-phone"
+          placeholder="Telefone"
+          inputmode="tel"
+          size="sm"
+          class="w-full"
+          :aria-label="`Novo telefone de ${contact.name}`"
+          @beforeinput="blockNonPhoneChars"
+        />
+      </UFormField>
       <UButton
         icon="i-lucide-x"
         color="neutral"
@@ -32,16 +35,18 @@
       />
     </div>
 
-    <div v-for="(_, i) in emails" :key="`email-${i}`" class="flex gap-1">
-      <UInput
-        v-model="emails[i]"
-        icon="i-lucide-mail"
-        placeholder="E-mail"
-        type="email"
-        size="sm"
-        class="flex-1"
-        :aria-label="`Novo e-mail de ${contact.name}`"
-      />
+    <div v-for="(_, i) in emails" :key="`email-${i}`" class="flex items-start gap-1">
+      <UFormField :name="`${name}.emails.${i}`" class="flex-1">
+        <UInput
+          v-model="emails[i]"
+          icon="i-lucide-mail"
+          placeholder="E-mail"
+          type="email"
+          size="sm"
+          class="w-full"
+          :aria-label="`Novo e-mail de ${contact.name}`"
+        />
+      </UFormField>
       <UButton
         icon="i-lucide-x"
         color="neutral"
@@ -82,9 +87,16 @@
 <script setup lang="ts">
 import type { ContactPick } from './ContactPicker.vue'
 
-const props = defineProps<{ contact?: ContactPick }>()
+// `name` prefixes the form field names, e.g. "personExtra" -> "personExtra.phones.0".
+const props = defineProps<{ contact?: ContactPick, name: string }>()
 const phones = defineModel<string[]>('phones', { required: true })
 const emails = defineModel<string[]>('emails', { required: true })
+
+// Typed or dropped characters that can't be in a phone number never reach the field; pastes are
+// checked by the form validation instead.
+function blockNonPhoneChars(event: InputEvent) {
+  if (event.data && !PHONE_CHARS.test(event.data)) event.preventDefault()
+}
 
 // Another input opens only after the previous one is filled.
 const hasBlank = (values: string[]) => values.some(v => !v.trim())
