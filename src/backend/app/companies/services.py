@@ -4,6 +4,7 @@ from django.db import transaction
 from django.db.models import Q, QuerySet
 
 from app.accounts.models import User
+from app.activities.services import create_default_activity_types
 from app.common.exceptions import Conflict, NotAllowed, NotFound
 from app.companies.models import Company, Membership, Role
 from app.pipelines.services import create_default_pipeline
@@ -55,6 +56,7 @@ def create_company(*, owner: User, name: str) -> Membership:
     company = Company.objects.create(name=name)
     membership = Membership.objects.create(user=owner, company=company, role=Role.OWNER)
     create_default_pipeline(company)
+    create_default_activity_types(company)
     return membership
 
 
