@@ -16,6 +16,14 @@ MANAGER_ROLES = frozenset({Role.OWNER, Role.ADMIN})
 ROLE_RANK = {Role.MEMBER: 1, Role.ADMIN: 2, Role.OWNER: 3}
 
 
+def default_deal_card() -> dict[str, list[str]]:
+    """Which deal fields show on the funnel cards and in their tooltip (display order)."""
+    return {
+        "card": ["tags", "contact", "owner"],
+        "tooltip": ["tags", "value", "contact", "owner", "stage_time"],
+    }
+
+
 class CompanyQuerySet(models.QuerySet["Company"]):
     def active(self) -> "CompanyQuerySet":
         return self.filter(is_active=True)
@@ -27,6 +35,7 @@ class Company(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=150)
     is_active = models.BooleanField(default=True)
+    deal_card = models.JSONField(default=default_deal_card)
     members = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         through="Membership",

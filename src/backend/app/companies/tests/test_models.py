@@ -6,9 +6,17 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.utils import timezone
 
-from app.companies.models import Company, Membership, Role
+from app.companies.models import Company, Membership, Role, default_deal_card
 
 pytestmark = pytest.mark.django_db
+
+
+class TestDealCardDefault:
+    def test_defaults_are_independent_dicts(self, company):
+        default_deal_card()["card"].append("value")
+        assert default_deal_card()["card"] == ["tags", "contact", "owner"]
+        assert company.deal_card == default_deal_card()
+        assert company.deal_card is not Company().deal_card
 
 
 class TestCompanyFields:

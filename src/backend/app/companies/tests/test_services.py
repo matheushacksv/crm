@@ -5,7 +5,8 @@ import pytest
 
 from app.common.exceptions import NotAllowed, NotFound
 from app.companies import services
-from app.companies.models import Company, Membership, Role
+from app.companies.models import Company, Membership, Role, default_deal_card
+from app.companies.schemas import CompanyOut
 from app.pipelines.models import Pipeline
 
 pytestmark = pytest.mark.django_db
@@ -100,3 +101,23 @@ class TestDeactivateCompany:
             services.deactivate_company(actor=team[actor])
         company.refresh_from_db()
         assert company.is_active is True
+
+
+class TestUpdateCompanyDealCard:
+    def test_admin_persists_the_layout(self, team, company):
+        layout = {"card": ["value"], "tooltip": []}
+        services.update_company(actor=team["admin"], deal_card=layout)
+        company.refresh_from_db()
+        assert company.deal_card == layout
+
+    def test_member_is_not_allowed(self, team):
+        with pytest.raises(NotAllowed):
+            services.update_company(actor=team["member"], deal_card={"card": [], "tooltip": []})
+
+
+class TestCompanyOutDealCard:
+    def test_missing_key_falls_back_to_the_default(self, team, company):
+        company.deal_card = {"card": ["value"]}
+        out = CompanyOut.from_orm(team["owner"])
+        assert out.deal_card.card == ["value"]
+        assert out.deal_card.tooltip == default_deal_card()["tooltip"]
