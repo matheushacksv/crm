@@ -220,6 +220,16 @@ describe('deal create modal', () => {
     expect(writes).toHaveBeenCalled()
   })
 
+  it('does not save on Enter in a field', async () => {
+    mockApi()
+    await mountModal()
+
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true })
+    inputs(TITLE)[0]!.dispatchEvent(enter)
+
+    expect(enter.defaultPrevented).toBe(true)
+  })
+
   it('opens the tag modal from the menu and selects the created tag; an existing name is just selected', async () => {
     const writes = mockApi()
     const wrapper = await mountModal()

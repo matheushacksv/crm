@@ -8,6 +8,7 @@
         :validate="validate"
         class="space-y-4"
         @submit="onSubmit"
+        @keydown.enter="preventEnterSubmit"
       >
         <UAlert
           v-if="errorMessage"
