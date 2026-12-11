@@ -13,8 +13,21 @@
     :loading="loading"
     :placeholder="placeholder"
     class="w-full"
+    :ui="{ base: isNew ? 'pe-20' : undefined, trailing: 'gap-1.5' }"
     @create="onCreate"
   >
+    <template #trailing>
+      <UBadge
+        v-if="isNew"
+        label="Novo"
+        color="primary"
+        variant="subtle"
+        size="sm"
+        data-testid="contact-new"
+      />
+      <UIcon name="i-lucide-chevron-down" class="size-5 shrink-0 text-dimmed" />
+    </template>
+
     <template #item-label="{ item }">
       <span class="block truncate">{{ item.name }}</span>
       <span v-if="contactLine(item)" class="block truncate text-xs text-muted" data-testid="contact-line">
@@ -50,6 +63,8 @@ const props = defineProps<{
 }>()
 
 const model = defineModel<ContactPick | undefined>()
+// Not saved yet: it will be created with the deal.
+const isNew = computed(() => model.value?.id === null)
 
 const api = useApi()
 const { company } = useCompany()

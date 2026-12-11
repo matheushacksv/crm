@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ContactPicker, { type ContactPick } from '~/components/ContactPicker.vue'
 import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
+import TagCreateModal from '~/components/TagCreateModal.vue'
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
@@ -123,8 +124,10 @@ describe('deal create modal', () => {
 
     await type(TITLE, ' Carlos Mendes ')
     expect(picker(wrapper, 0).props('modelValue')).toEqual({ id: null, name: 'Carlos Mendes', phones: [], emails: [] })
+    expect(document.querySelector('[data-testid="contact-new"]')?.textContent?.trim()).toBe('Novo')
 
     await pick(wrapper, 0, ANA)
+    expect(document.querySelector('[data-testid="contact-new"]')).toBeNull()
     await type(TITLE, 'Renovação')
     expect(picker(wrapper, 0).props('modelValue')).toMatchObject({ id: 8, name: 'Ana Lima' })
   })
@@ -136,9 +139,11 @@ describe('deal create modal', () => {
     await type(TITLE, 'Carlos Mendes')
     await type('0,00', '2.500,75')
     await click('add-phone')
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="add-phone"]')!.disabled).toBe(true) // until filled
     await click('add-email')
     await type('Telefone', '(11) 98765-4321')
     await type('E-mail', ' carlos@acme.com ')
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="add-phone"]')!.disabled).toBe(false)
     await pick(wrapper, 1, ACME)
     await submit()
 
@@ -186,34 +191,39 @@ describe('deal create modal', () => {
     }))
   })
 
-  it('creates a deal tag from the tag menu, or selects one that already exists', async () => {
+  it('opens the tag modal from the menu and selects the created tag; an existing name is just selected', async () => {
     const writes = mockApi()
     const wrapper = await mountModal()
+    const tagModal = () => wrapper.findComponent(TagCreateModal)
 
     await click('show-tags')
     const menu = wrapper.findComponent(USelectMenu)
     menu.vm.$emit('create', 'quente')
+    await flushPromises()
+    expect(tagModal().props('open')).toBe(false)
+
     menu.vm.$emit('create', 'Frio')
     await flushPromises()
+    expect(tagModal().props()).toMatchObject({ open: true, name: 'Frio', entity: 'deal' })
+
+    tagModal().vm.$emit('created', { id: 6, name: 'Frio', color: '#3b82f6' })
     await type(TITLE, 'Projeto')
     await pick(wrapper, 0, ANA)
     await submit()
 
-    expect(writes).toHaveBeenNthCalledWith(1, '/companies/c1/tags', { method: 'POST', body: { name: 'Frio', entity: 'deal' } })
     expect(writes).toHaveBeenLastCalledWith('/companies/c1/deals', expect.objectContaining({
       body: expect.objectContaining({ tag_ids: [5, 6] })
     }))
   })
 
-  it('warns when a tag cannot be created', async () => {
-    mockApi(vi.fn().mockRejectedValue(new Error('boom')))
+  it('opens an empty tag modal from "Nova etiqueta"', async () => {
+    mockApi()
     const wrapper = await mountModal()
 
     await click('show-tags')
-    wrapper.findComponent(USelectMenu).vm.$emit('create', 'Frio')
-    await flushPromises()
+    await click('new-tag')
 
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível criar a etiqueta', color: 'error' }))
+    expect(wrapper.findComponent(TagCreateModal).props()).toMatchObject({ open: true, name: '' })
   })
 
   it('shows the API error and stays open when saving fails', async () => {

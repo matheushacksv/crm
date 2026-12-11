@@ -45,8 +45,27 @@
             :create-item="{ when: 'always', position: 'bottom' }"
             placeholder="Selecione ou crie"
             class="w-full"
-            @create="createTag"
-          />
+            @create="openTagModal"
+          >
+            <template #item-leading="{ item }">
+              <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: item.color }" />
+            </template>
+            <template #content-bottom>
+              <div class="border-t border-default p-1">
+                <UButton
+                  label="Nova etiqueta"
+                  icon="i-lucide-plus"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  block
+                  class="justify-start"
+                  data-testid="new-tag"
+                  @click="openTagModal('')"
+                />
+              </div>
+            </template>
+          </USelectMenu>
         </UFormField>
 
         <UFormField label="Pessoa" name="person" description="Pessoa e/ou empresa: informe ao menos uma.">
@@ -100,6 +119,13 @@
           />
         </UFormField>
       </UForm>
+
+      <TagCreateModal
+        v-model:open="tagModalOpen"
+        entity="deal"
+        :name="tagModalName"
+        @created="onTagCreated"
+      />
     </template>
 
     <template #footer>
@@ -120,6 +146,7 @@
 <script setup lang="ts">
 import type { FormError } from '@nuxt/ui'
 import type { ContactPick } from './ContactPicker.vue'
+import type { Tag } from './TagCreateModal.vue'
 
 interface Stage {
   id: number
@@ -136,11 +163,6 @@ interface Member {
   user_id: number
   email: string
   name: string | null
-}
-
-interface Tag {
-  id: number
-  name: string
 }
 
 /** Phones/e-mails typed in the modal, to add to the picked person or corporation on save. */
@@ -179,6 +201,8 @@ const form = useTemplateRef('form')
 const errorMessage = ref('')
 const showTags = ref(false)
 const tagsOpen = ref(false)
+const tagModalOpen = ref(false)
+const tagModalName = ref('')
 // The title is copied into "Pessoa" (as a new person) until the user picks a person themselves.
 const mirrorTitle = ref(true)
 
@@ -191,7 +215,7 @@ const stageItems = computed(() =>
   (pipelines.value.find(p => p.id === state.pipeline_id)?.stages ?? []).map(s => ({ label: s.name, value: s.id }))
 )
 const ownerItems = computed(() => members.value.map(m => ({ label: m.name || m.email, value: m.user_id })))
-const tagItems = computed(() => tags.value.map(t => ({ label: t.name, value: t.id })))
+const tagItems = computed(() => tags.value.map(t => ({ label: t.name, value: t.id, color: t.color })))
 
 // Every open starts clean, preset with the clicked column; options are (re)loaded too.
 watch(open, async (isOpen) => {
@@ -232,24 +256,22 @@ function onPipelineChange(pipelineId: number) {
   state.stage_id = pipelines.value.find(p => p.id === pipelineId)?.stages[0]?.id ?? state.stage_id
 }
 
-/** Creates a deal tag from the menu's search text and selects it (an existing name is just selected). */
-async function createTag(name: string) {
-  const clean = name.trim()
-  if (!clean || !company.value) return
-  try {
-    let tag = tags.value.find(t => t.name.toLowerCase() === clean.toLowerCase())
-    if (!tag) {
-      tag = await api.request<Tag>(`/companies/${company.value.id}/tags`, {
-        method: 'POST',
-        body: { name: clean, entity: 'deal' }
-      })
-      tags.value = [...tags.value, tag]
-    }
-    if (!state.tag_ids.includes(tag.id)) state.tag_ids = [...state.tag_ids, tag.id]
-  }
-  catch (error) {
-    toast.add({ title: 'Não foi possível criar a etiqueta', description: apiErrorMessage(error), color: 'error' })
-  }
+function selectTag(id: number) {
+  if (!state.tag_ids.includes(id)) state.tag_ids = [...state.tag_ids, id]
+}
+
+/** Opens the tag modal with the name typed in the menu; a name that already exists is just selected. */
+function openTagModal(name: string) {
+  tagsOpen.value = false
+  const existing = tags.value.find(t => t.name.toLowerCase() === name.trim().toLowerCase())
+  if (existing) return selectTag(existing.id)
+  tagModalName.value = name
+  tagModalOpen.value = true
+}
+
+function onTagCreated(tag: Tag) {
+  tags.value = [...tags.value, tag]
+  selectTag(tag.id)
 }
 
 function validate(values: Partial<typeof state>): FormError[] {

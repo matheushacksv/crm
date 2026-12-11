@@ -59,8 +59,9 @@
         color="neutral"
         variant="link"
         size="xs"
-        class="px-0"
+        class="px-0 disabled:opacity-40"
         data-testid="add-phone"
+        :disabled="hasBlank(phones)"
         @click="phones.push('')"
       />
       <UButton
@@ -69,8 +70,9 @@
         color="neutral"
         variant="link"
         size="xs"
-        class="px-0"
+        class="px-0 disabled:opacity-40"
         data-testid="add-email"
+        :disabled="hasBlank(emails)"
         @click="emails.push('')"
       />
     </div>
@@ -83,6 +85,9 @@ import type { ContactPick } from './ContactPicker.vue'
 const props = defineProps<{ contact?: ContactPick }>()
 const phones = defineModel<string[]>('phones', { required: true })
 const emails = defineModel<string[]>('emails', { required: true })
+
+// Another input opens only after the previous one is filled.
+const hasBlank = (values: string[]) => values.some(v => !v.trim())
 
 const existing = computed(() => [
   ...(props.contact?.phones ?? []).map(p => ({ icon: 'i-lucide-phone', text: formatPhone(p.number) })),
