@@ -26,11 +26,11 @@
 
       <USkeleton v-else-if="status === 'pending' || boardStatus === 'pending'" class="h-64 w-full" />
 
-      <div v-else class="flex h-full gap-4 overflow-x-auto pb-2">
+      <div v-else class="flex h-full gap-2 overflow-x-auto pb-2">
         <section
           v-for="stage in pipeline?.stages ?? []"
           :key="stage.id"
-          class="flex w-72 shrink-0 flex-col gap-3 rounded-lg bg-elevated/50 p-3 transition-shadow"
+          class="flex min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
           :class="overStage === stage.id ? 'ring-2 ring-primary' : ''"
           data-testid="stage-column"
           @dragover.prevent="overStage = stage.id"
@@ -38,10 +38,10 @@
           @drop.prevent="onDrop(stage.id)"
         >
           <header>
-            <h2 class="text-sm font-semibold text-highlighted">
+            <h2 class="truncate text-sm font-semibold text-highlighted" :title="stage.name">
               {{ stage.name }}
             </h2>
-            <p class="text-xs text-muted" data-testid="stage-summary">
+            <p class="truncate text-xs text-muted" data-testid="stage-summary">
               {{ summaryText(stage.id) }}
             </p>
           </header>
@@ -51,19 +51,19 @@
               v-for="deal in dealsByStage.get(stage.id) ?? []"
               :key="deal.id"
               draggable="true"
-              class="cursor-grab rounded-md border border-default bg-default p-3 shadow-xs active:cursor-grabbing"
+              class="cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs active:cursor-grabbing"
               :class="dragging === deal.id ? 'opacity-50' : ''"
               data-testid="deal-card"
               @dragstart="onDragStart($event, deal)"
               @dragend="dragging = null"
             >
-              <p class="font-medium text-highlighted">
+              <p class="text-sm font-medium break-words text-highlighted">
                 {{ deal.name }}
               </p>
-              <p v-if="contactText(deal)" class="text-sm text-muted">
+              <p v-if="contactText(deal)" class="truncate text-xs text-muted" :title="contactText(deal)">
                 {{ contactText(deal) }}
               </p>
-              <p v-if="deal.owner_name" class="mt-2 flex items-center gap-1 text-xs text-muted">
+              <p v-if="deal.owner_name" class="mt-1.5 flex items-center gap-1 text-xs text-muted">
                 <UIcon name="i-lucide-user" class="shrink-0" />
                 <span class="truncate">{{ deal.owner_name }}</span>
               </p>
