@@ -1,10 +1,10 @@
-<!-- The deal's next-activity mark on a funnel card: yellow none, red overdue, green today,
+<!-- The deal's next-activity chevron on a funnel card: yellow none, red overdue, green today,
      gray later. A click lists the next 3 pending activities. -->
 <template>
   <UPopover v-model:open="open" :content="{ side: 'bottom', align: 'end' }" :ui="{ content: 'w-72 p-3' }">
     <button
       type="button"
-      class="flex h-4 w-6 items-center justify-center rounded-sm hover:bg-elevated"
+      class="flex size-5 items-center justify-center rounded-sm hover:bg-elevated"
       :class="STATUS_CLASSES[status]"
       :aria-label="STATUS_LABELS[status]"
       :title="STATUS_LABELS[status]"
@@ -12,7 +12,7 @@
       data-testid="deal-activity-icon"
       @click.prevent.stop
     >
-      <AppLogo mono class="w-5" aria-hidden="true" />
+      <UIcon name="i-lucide-chevron-right" class="size-4" aria-hidden="true" />
     </button>
 
     <template #content>
