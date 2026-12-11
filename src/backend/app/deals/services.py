@@ -10,9 +10,10 @@ from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Count, Q, QuerySet, Sum
+from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery, Sum
 from django.utils import timezone
 
+from app.activities.models import Activity
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Membership
 from app.corporations.models import Corporation
@@ -128,8 +129,17 @@ def _refresh_for(deal: Deal) -> None:
 
 
 def _queryset(actor: Membership) -> QuerySet[Deal]:
+    # The earliest pending activity (all-day first on a day), live from the activities so
+    # it is right after any create/update; the kanban card needs the all-day distinction.
+    pending = Activity.objects.filter(deal=OuterRef("pk"), done=False).order_by(
+        "due_date", F("due_time").asc(nulls_first=True)
+    )
     return (
         Deal.objects.for_tenant(actor)
+        .annotate(
+            next_activity_date=Subquery(pending.values("due_date")[:1]),
+            next_activity_time=Subquery(pending.values("due_time")[:1]),
+        )
         .select_related("owner", "pipeline", "stage", "person", "corporation")
         .prefetch_related("tags")
     )
