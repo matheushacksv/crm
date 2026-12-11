@@ -30,6 +30,15 @@
   --color-ink-950: #050505;
 }
 
+/* Scrolls (wheel, touchpad, touch) without showing a scrollbar. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Light mode uses a darker green: the brand green as text on white is 2.4:1 (fails AA). */
 :root {
   --ui-primary: var(--color-brand-700);
