@@ -2,6 +2,8 @@ from django.http import HttpRequest, HttpResponse
 from ninja_extra import NinjaExtraAPI
 from ninja_jwt.authentication import JWTAuth
 
+from api.endpoints.activities import ActivityController
+from api.endpoints.activity_types import ActivityTypeController
 from api.endpoints.auth import ThrottledJWTController, TokenBlacklistController
 from api.endpoints.companies import CompanyController
 from api.endpoints.corporations import CorporationController
@@ -28,6 +30,8 @@ api.register_controllers(
     CorporationController,
     DealController,
     CustomFieldController,
+    ActivityTypeController,
+    ActivityController,
 )
 
 

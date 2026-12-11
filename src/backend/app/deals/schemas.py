@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated
 
@@ -77,6 +77,8 @@ class DealOut(Schema):
     pending_activities_count: int
     email_messages_count: int
     next_activity_at: datetime | None
+    next_activity_date: date | None
+    next_activity_time: time | None
     last_activity_at: datetime | None
     last_email_received_at: datetime | None
     last_email_sent_at: datetime | None

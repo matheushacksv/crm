@@ -44,6 +44,8 @@ SHAPE = {
     "created_at",
     "updated_at",
     "next_activity_at",
+    "next_activity_date",
+    "next_activity_time",
     "last_activity_at",
     "last_email_received_at",
     "last_email_sent_at",
@@ -209,7 +211,12 @@ class TestShape:
         assert out["stage_changed_at"] is not None
         assert out["won_at"] is out["lost_at"] is out["closed_at"] is None
         assert all(out[f] == 0 for f in COUNTS)
-        assert out["next_activity_at"] is None
+        assert (
+            out["next_activity_at"]
+            is out["next_activity_date"]
+            is out["next_activity_time"]
+            is None
+        )
         assert out["last_activity_deleted_by_id"] is None
 
     def test_value_defaults_to_zero(self, as_, company, payload):
