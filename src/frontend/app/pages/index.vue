@@ -26,11 +26,11 @@
 
       <USkeleton v-else-if="status === 'pending' || boardStatus === 'pending'" class="h-64 w-full" />
 
-      <div v-else class="flex h-full gap-2 overflow-x-auto pb-2">
+      <div v-else class="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-2">
         <section
           v-for="stage in pipeline?.stages ?? []"
           :key="stage.id"
-          class="flex min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
+          class="flex min-h-0 min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
           :class="overStage === stage.id ? 'ring-2 ring-primary' : ''"
           data-testid="stage-column"
           @dragover.prevent="overStage = stage.id"
@@ -46,7 +46,7 @@
             </p>
           </header>
 
-          <div class="flex flex-1 flex-col gap-2 overflow-y-auto">
+          <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-testid="stage-cards">
             <article
               v-for="deal in dealsByStage.get(stage.id) ?? []"
               :key="deal.id"
