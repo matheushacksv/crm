@@ -77,7 +77,7 @@
               :key="deal.id"
               :to="`/deals/${deal.id}`"
               draggable="true"
-              class="block cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs hover:border-accented active:cursor-grabbing"
+              class="relative block cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs hover:border-accented active:cursor-grabbing [&>p:last-of-type]:pe-8"
               :class="dragging === deal.id ? 'opacity-50' : ''"
               data-testid="deal-card"
               @mouseenter="dragging === null && hoverCard?.enter(deal)"
@@ -115,6 +115,9 @@
                   {{ formatMoney(deal.value) }}
                 </p>
               </template>
+              <div class="absolute end-1.5 bottom-1.5">
+                <DealActivityIcon :deal="deal" @open="hoverCard?.close()" />
+              </div>
             </NuxtLink>
           </div>
         </section>

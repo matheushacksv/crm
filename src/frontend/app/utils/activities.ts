@@ -52,6 +52,8 @@ export const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120].map(minutes => ({
 
 export type DueStatus = 'overdue' | 'today' | 'later'
 
+export const DUE_CLASSES: Record<DueStatus, string> = { overdue: 'text-error', today: 'text-success', later: 'text-muted' }
+
 function pad(n: number) {
   return String(n).padStart(2, '0')
 }
