@@ -19,4 +19,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
       // Transient error (e.g. network): let the page render and show its own error state.
     }
   }
+
+  const { company, loadCompany } = useCompany()
+  if (!company.value) {
+    try {
+      await loadCompany()
+    }
+    catch {
+      // Same as above: pages show their own state when there is no company.
+    }
+  }
 })

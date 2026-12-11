@@ -1,6 +1,47 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+/* Grupo Enriquecedor design system: green brand, green-tinted neutrals, Poppins. */
+@theme static {
+  --font-sans: "Poppins", "Segoe UI", Arial, sans-serif;
+
+  --color-brand-50: #e8f8ef;
+  --color-brand-100: #d9f3e5;
+  --color-brand-200: #b4f3cb;
+  --color-brand-300: #91e9b7;
+  --color-brand-400: #45d08a;
+  --color-brand-500: #17b867;
+  --color-brand-600: #12a45c;
+  --color-brand-700: #1a7a45;
+  --color-brand-800: #286136;
+  --color-brand-900: #1f4a2a;
+  --color-brand-950: #10261a;
+
+  --color-ink-50: #f5f5f3;
+  --color-ink-100: #eef0ed;
+  --color-ink-200: #dfe3de;
+  --color-ink-300: #b7c3b9;
+  --color-ink-400: #9aa69c;
+  --color-ink-500: #6b756e;
+  --color-ink-600: #4e5751;
+  --color-ink-700: #2b312c;
+  --color-ink-800: #191c19;
+  --color-ink-900: #0e0f0e;
+  --color-ink-950: #050505;
+}
+
+/* Light mode uses a darker green: the brand green as text on white is 2.4:1 (fails AA). */
+:root {
+  --ui-primary: var(--color-brand-700);
+}
+
+.dark {
+  --ui-primary: var(--color-brand-500);
+  --ui-bg: var(--color-ink-950);
+  --ui-bg-muted: var(--color-ink-900);
+  --ui-bg-elevated: var(--color-ink-800);
+}
+
 /* Poppins (latin subset), self-hosted from the Grupo Enriquecedor design system. */
 @font-face {
   font-family: "Poppins";
