@@ -5,6 +5,18 @@
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
+        <template #right>
+          <UTooltip v-if="canCustomize" text="Personalizar cards">
+            <UButton
+              icon="i-lucide-settings"
+              color="neutral"
+              variant="ghost"
+              aria-label="Personalizar cards"
+              data-testid="customize-cards"
+              @click="settingsOpen = true"
+            />
+          </UTooltip>
+        </template>
       </UDashboardNavbar>
     </template>
 
@@ -68,19 +80,41 @@
               class="block cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs hover:border-accented active:cursor-grabbing"
               :class="dragging === deal.id ? 'opacity-50' : ''"
               data-testid="deal-card"
+              @mouseenter="dragging === null && hoverCard?.enter(deal)"
+              @mouseleave="hoverCard?.leave()"
               @dragstart="onDragStart($event, deal)"
               @dragend="dragging = null"
             >
+              <!-- Tag colors as thin bars; the names are in the hover summary. -->
+              <div
+                v-if="layout.card.includes('tags') && deal.tags.length"
+                class="mb-1.5 flex flex-wrap gap-1"
+                data-testid="deal-card-tags"
+              >
+                <span
+                  v-for="tag in deal.tags"
+                  :key="tag.id"
+                  class="h-1.5 w-6 rounded-full"
+                  :style="{ backgroundColor: tag.color }"
+                  :aria-label="`Etiqueta ${tag.name}`"
+                  role="img"
+                />
+              </div>
               <p class="text-sm font-medium break-words text-highlighted">
                 {{ deal.name }}
               </p>
-              <p v-if="contactText(deal)" class="truncate text-xs text-muted" :title="contactText(deal)">
-                {{ contactText(deal) }}
-              </p>
-              <p v-if="deal.owner_name" class="mt-1.5 flex items-center gap-1 text-xs text-muted">
-                <UIcon name="i-lucide-user" class="shrink-0" />
-                <span class="truncate">{{ deal.owner_name }}</span>
-              </p>
+              <template v-for="field in layout.card" :key="field">
+                <p v-if="field === 'contact' && dealContact(deal)" class="truncate text-xs text-muted">
+                  {{ dealContact(deal) }}
+                </p>
+                <p v-else-if="field === 'owner' && deal.owner_name" class="mt-1 flex items-center gap-1 text-xs text-muted">
+                  <UIcon name="i-lucide-user" class="shrink-0" />
+                  <span class="truncate">{{ deal.owner_name }}</span>
+                </p>
+                <p v-else-if="field === 'value'" class="mt-1 text-xs font-medium text-default">
+                  {{ formatMoney(deal.value) }}
+                </p>
+              </template>
             </NuxtLink>
           </div>
         </section>
@@ -93,11 +127,15 @@
         :stage-id="createStage"
         @created="refreshNuxtData('funnel-board')"
       />
+      <DealCardSettingsModal v-if="canCustomize" v-model:open="settingsOpen" />
+      <DealHoverCard ref="hoverCard" :fields="layout.tooltip" />
     </template>
   </UDashboardPanel>
 </template>
 
 <script setup lang="ts">
+import type { BoardDeal as Deal } from '~/utils/dealCard'
+
 interface Stage {
   id: number
   name: string
@@ -108,15 +146,6 @@ interface Pipeline {
   id: number
   name: string
   stages: Stage[]
-}
-
-interface Deal {
-  id: number
-  name: string
-  stage_id: number
-  person_name: string | null
-  corporation_name: string | null
-  owner_name: string | null
 }
 
 interface StageSummary {
@@ -138,6 +167,11 @@ function openCreate(stageId: number) {
   createOpen.value = true
 }
 const { company } = useCompany()
+
+const layout = computed(() => company.value?.deal_card ?? DEFAULT_DEAL_CARD)
+const canCustomize = computed(() => company.value?.role === 'owner' || company.value?.role === 'admin')
+const settingsOpen = ref(false)
+const hoverCard = useTemplateRef('hoverCard')
 
 // shortcut: shows the first pipeline only; add a pipeline picker when companies use several.
 const { data: pipeline, status, error } = await useAsyncData(
@@ -181,9 +215,6 @@ function summaryText(stageId: number): string {
   return `${count} ${count === 1 ? 'negócio' : 'negócios'} · ${formatMoney(row?.total_value ?? 0)}`
 }
 
-function contactText(deal: Deal): string {
-  return [deal.corporation_name, deal.person_name].filter(Boolean).join(' · ')
-}
 
 // shortcut: native drag and drop has no touch support; the deal page's stage bar covers phones.
 const dragging = ref<number | null>(null)
@@ -191,6 +222,7 @@ const overStage = ref<number | null>(null)
 
 function onDragStart(event: DragEvent, deal: Deal) {
   dragging.value = deal.id
+  hoverCard.value?.close()
   // Firefox only starts a drag when data is set.
   event.dataTransfer?.setData('text/plain', String(deal.id))
 }

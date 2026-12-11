@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMoney, formatPhone, parseMoney } from '~/utils/format'
+import { formatDate, formatMoney, formatPhone, parseMoney, timeAgo } from '~/utils/format'
 
 describe('formatMoney', () => {
   it('formats the API decimal string as BRL', () => {
@@ -33,5 +33,25 @@ describe('formatPhone', () => {
     ['+14155550100', '+14155550100']
   ])('shows %j as %j', (input, expected) => {
     expect(formatPhone(input)).toBe(expected)
+  })
+})
+
+describe('dates', () => {
+  const NOW = Date.parse('2026-12-11T12:00:00Z')
+
+  it('formats a date as dd/mm/yyyy', () => {
+    expect(formatDate('2026-12-03T15:00:00Z')).toBe('03/12/2026')
+  })
+
+  it.each([
+    ['2026-12-11T11:59:30Z', 'agora'],
+    ['2026-12-11T11:55:00Z', 'há 5 minutos'],
+    ['2026-12-11T09:00:00Z', 'há 3 horas'],
+    ['2026-12-10T10:00:00Z', 'ontem'],
+    ['2026-11-29T12:00:00Z', 'há 12 dias'],
+    ['2026-09-01T12:00:00Z', 'há 3 meses'],
+    ['2024-12-01T12:00:00Z', 'há 2 anos']
+  ])('says %j was %j', (iso, expected) => {
+    expect(timeAgo(iso, NOW)).toBe(expected)
   })
 })

@@ -22,3 +22,23 @@ export function formatPhone(number: string): string {
   const br = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(number)
   return br ? `(${br[1]}) ${br[2]}-${br[3]}` : number
 }
+
+const DATE = new Intl.DateTimeFormat('pt-BR')
+const RELATIVE = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' })
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 31_536_000], ['month', 2_592_000], ['day', 86_400], ['hour', 3_600], ['minute', 60]
+]
+
+/** API datetime as "03/12/2026". */
+export function formatDate(iso: string): string {
+  return DATE.format(new Date(iso))
+}
+
+/** API datetime relative to now: "há 12 dias", "ontem", "agora". */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const seconds = (new Date(iso).getTime() - now) / 1000
+  for (const [unit, size] of UNITS) {
+    if (Math.abs(seconds) >= size) return RELATIVE.format(Math.trunc(seconds / size), unit)
+  }
+  return 'agora'
+}
