@@ -4,7 +4,7 @@
   <UPopover v-model:open="open" :content="{ side: 'bottom', align: 'end' }" :ui="{ content: 'w-72 p-3' }">
     <button
       type="button"
-      class="flex size-5 items-center justify-center rounded-sm hover:bg-elevated"
+      class="flex size-5 items-center justify-center rounded-full hover:bg-elevated"
       :class="STATUS_CLASSES[status]"
       :aria-label="STATUS_LABELS[status]"
       :title="STATUS_LABELS[status]"
@@ -12,7 +12,7 @@
       data-testid="deal-activity-icon"
       @click.prevent.stop
     >
-      <UIcon name="i-lucide-chevron-right" class="size-4" aria-hidden="true" />
+      <UIcon name="i-lucide-circle-chevron-right" class="size-4" aria-hidden="true" />
     </button>
 
     <template #content>
