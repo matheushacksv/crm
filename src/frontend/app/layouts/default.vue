@@ -52,6 +52,10 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 
+// The dashboard fills the window and scrolls inside its panels; the page itself never
+// scrolls, so overlays such as the dev-only Nuxt DevTools can't add a page scrollbar.
+useHead({ bodyAttrs: { class: 'overflow-hidden' } })
+
 const { user, logout } = useAuth()
 const { company } = useCompany()
 

@@ -1,15 +1,56 @@
+import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import IndexPage from '~/pages/index.vue'
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }))
+const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
 mockNuxtImport('useApi', () => () => ({ request }))
+mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 
 const ACME = { id: 'c1', name: 'Acme', role: 'owner' as const }
 
 function page<T>(results: T[]) {
   return { count: results.length, next: null, previous: null, results }
+}
+
+const PIPELINE = {
+  id: 7,
+  name: 'Vendas',
+  stages: [{ id: 1, name: 'Qualificação', position: 0 }, { id: 2, name: 'Proposta', position: 1 }]
+}
+
+function deal(id: number, stageId: number, extra = {}) {
+  return { id, name: `Negócio ${id}`, stage_id: stageId, person_name: null, corporation_name: null, owner_name: null, ...extra }
+}
+
+/** Answers the funnel's GETs; PATCH succeeds unless `patch` is overridden. */
+function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn() } = {}) {
+  request.mockImplementation((url: string, opts?: { method?: string }) => {
+    if (opts?.method === 'PATCH') return patch(url, opts)
+    if (url.endsWith('/pipelines')) return page([PIPELINE])
+    if (url.endsWith('/deals/summary')) return summary
+    if (url.endsWith('/deals')) return page(deals)
+    throw new Error(`unexpected ${url}`)
+  })
+  return patch
+}
+
+async function mountBoard() {
+  const wrapper = await mountSuspended(IndexPage)
+  await flushPromises()
+  return wrapper
+}
+
+async function drag(wrapper: Awaited<ReturnType<typeof mountSuspended>>, cardIndex: number, columnIndex: number) {
+  await wrapper.findAll('[data-testid="deal-card"]')[cardIndex]!.trigger('dragstart')
+  await wrapper.findAll('[data-testid="stage-column"]')[columnIndex]!.trigger('drop')
+  await flushPromises()
+}
+
+function cardsIn(wrapper: Awaited<ReturnType<typeof mountSuspended>>, columnIndex: number) {
+  return wrapper.findAll('[data-testid="stage-column"]')[columnIndex]!
+    .findAll('[data-testid="deal-card"]').map(c => c.text())
 }
 
 describe('useCompany', () => {
@@ -35,28 +76,72 @@ describe('useCompany', () => {
 describe('funnel page', () => {
   beforeEach(() => {
     request.mockReset()
-    clearNuxtData('funnel-pipeline')
+    toastAdd.mockReset()
+    clearNuxtData()
+    useCompany().company.value = ACME
   })
 
-  it('shows a column per stage of the first pipeline', async () => {
-    useCompany().company.value = ACME
-    request.mockResolvedValue(page([{
-      id: 1,
-      name: 'Vendas',
-      stages: [{ id: 1, name: 'Qualificação', position: 0 }, { id: 2, name: 'Proposta', position: 1 }]
-    }]))
+  it('shows the open deals of the first pipeline, by stage, with a summary per column', async () => {
+    mockApi({
+      deals: [deal(1, 1, { corporation_name: 'Acme SA', person_name: 'Ana', owner_name: 'Bia' }), deal(2, 2)],
+      summary: [{ stage_id: 1, count: 1, total_value: '1500.00' }, { stage_id: 2, count: 1, total_value: '0.00' }]
+    })
 
-    const wrapper = await mountSuspended(IndexPage)
+    const wrapper = await mountBoard()
 
-    expect(request).toHaveBeenCalledWith('/companies/c1/pipelines')
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, status: 'open', page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, status: 'open' } })
     const columns = wrapper.findAll('[data-testid="stage-column"]')
-    expect(columns.map(c => c.text())).toEqual(['Qualificação', 'Proposta'])
+    expect(columns.map(c => c.find('h2').text())).toEqual(['Qualificação', 'Proposta'])
+    expect(columns[0]!.find('[data-testid="stage-summary"]').text()).toBe('1 negócio · R$ 1.500,00')
+    expect(cardsIn(wrapper, 0)[0]).toContain('Negócio 1')
+    expect(cardsIn(wrapper, 0)[0]).toContain('Acme SA · Ana')
+    expect(cardsIn(wrapper, 0)[0]).toContain('Bia')
+    expect(cardsIn(wrapper, 1)).toEqual(['Negócio 2'])
+  })
+
+  it('shows zero for a stage without deals', async () => {
+    mockApi({ deals: [], summary: [] })
+
+    const wrapper = await mountBoard()
+
+    expect(wrapper.find('[data-testid="stage-summary"]').text()).toBe('0 negócios · R$ 0,00')
+  })
+
+  it('moves a dragged deal to the drop stage and saves it', async () => {
+    const patch = mockApi()
+    const wrapper = await mountBoard()
+
+    await drag(wrapper, 0, 1)
+
+    expect(patch).toHaveBeenCalledWith('/companies/c1/deals/1', { method: 'PATCH', body: { stage_id: 2 } })
+    expect(cardsIn(wrapper, 0)).toEqual([])
+    expect(cardsIn(wrapper, 1)).toEqual(['Negócio 1'])
+  })
+
+  it('does nothing when dropped on its own stage', async () => {
+    const patch = mockApi()
+    const wrapper = await mountBoard()
+
+    await drag(wrapper, 0, 0)
+
+    expect(patch).not.toHaveBeenCalled()
+  })
+
+  it('puts the card back and warns when saving fails', async () => {
+    mockApi({ patch: vi.fn().mockRejectedValue(new Error('boom')) })
+    const wrapper = await mountBoard()
+
+    await drag(wrapper, 0, 1)
+
+    expect(cardsIn(wrapper, 0)).toEqual(['Negócio 1'])
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
   })
 
   it('tells the user when there is no company', async () => {
     useCompany().company.value = null
 
-    const wrapper = await mountSuspended(IndexPage)
+    const wrapper = await mountBoard()
 
     expect(wrapper.text()).toContain('Você ainda não participa de nenhuma empresa.')
     expect(request).not.toHaveBeenCalled()
