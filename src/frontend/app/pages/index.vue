@@ -47,11 +47,12 @@
           </header>
 
           <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-testid="stage-cards">
-            <article
+            <NuxtLink
               v-for="deal in dealsByStage.get(stage.id) ?? []"
               :key="deal.id"
+              :to="`/deals/${deal.id}`"
               draggable="true"
-              class="cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs active:cursor-grabbing"
+              class="block cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs hover:border-accented active:cursor-grabbing"
               :class="dragging === deal.id ? 'opacity-50' : ''"
               data-testid="deal-card"
               @dragstart="onDragStart($event, deal)"
@@ -67,7 +68,7 @@
                 <UIcon name="i-lucide-user" class="shrink-0" />
                 <span class="truncate">{{ deal.owner_name }}</span>
               </p>
-            </article>
+            </NuxtLink>
           </div>
         </section>
       </div>
