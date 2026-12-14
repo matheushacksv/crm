@@ -99,10 +99,6 @@ const { data, status, error } = await useAsyncData(
   { watch: [company, term, page] }
 )
 
-function primary<T extends Contact>(items: T[]): T | undefined {
-  return items.find(item => item.is_primary) ?? items[0]
-}
-
 const columns: TableColumn<Person>[] = [
   {
     accessorKey: 'name',
@@ -114,11 +110,11 @@ const columns: TableColumn<Person>[] = [
     id: 'phone',
     header: 'Telefone',
     cell: ({ row }) => {
-      const phone = primary(row.original.phones)
+      const phone = primaryContact(row.original.phones)
       return phone ? formatPhone(phone.number) : '—'
     }
   },
-  { id: 'email', header: 'E-mail', cell: ({ row }) => primary(row.original.emails)?.email ?? '—' },
+  { id: 'email', header: 'E-mail', cell: ({ row }) => primaryContact(row.original.emails)?.email ?? '—' },
   { accessorKey: 'owner_name', header: 'Responsável', cell: ({ row }) => row.original.owner_name ?? '—' },
   { accessorKey: 'open_deals_count', header: 'Negócios abertos' }
 ]

@@ -29,3 +29,8 @@ export function isValidEmail(value: string): boolean {
 /** Phone and e-mail types (backend `PhoneType` / `EmailType`) in pt-BR. */
 export const PHONE_TYPE_LABELS: Record<string, string> = { mobile: 'Celular/WhatsApp', work: 'Trabalho', home: 'Casa', other: 'Outro' }
 export const EMAIL_TYPE_LABELS: Record<string, string> = { work: 'Trabalho', personal: 'Pessoal', other: 'Outro' }
+
+/** The primary phone/e-mail, or the first one. */
+export function primaryContact<T extends { is_primary: boolean }>(items: T[]): T | undefined {
+  return items.find(item => item.is_primary) ?? items[0]
+}

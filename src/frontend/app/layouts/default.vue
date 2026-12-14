@@ -66,7 +66,8 @@ const route = useRoute()
 // A section stays highlighted on its detail pages (/deals/7 is the funnel's, /people/7 the people's).
 const navItems = computed<NavigationMenuItem[]>(() => [
   { label: 'Funil', icon: 'i-lucide-kanban', to: '/', active: route.path === '/' || route.path.startsWith('/deals/') },
-  { label: 'Pessoas', icon: 'i-lucide-users', to: '/people', active: route.path.startsWith('/people') }
+  { label: 'Pessoas', icon: 'i-lucide-users', to: '/people', active: route.path.startsWith('/people') },
+  { label: 'Empresas', icon: 'i-lucide-building-2', to: '/corporations', active: route.path.startsWith('/corporations') }
 ])
 
 const loggingOut = ref(false)

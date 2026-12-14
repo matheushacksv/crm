@@ -36,6 +36,7 @@ SHAPE = {
     "city",
     "state",
     "owner_id",
+    "owner_name",
     "people_count",
     "tags",
     "phones",
@@ -147,6 +148,7 @@ class TestShape:
         assert body["website"] == "https://acme.com"
         assert (body["zip_code"], body["state"]) == ("01310100", "SP")
         assert body["owner_id"] == team["owner"].user_id
+        assert body["owner_name"] == team["owner"].user.email
         assert body["tags"] == [{"id": tag.pk, "name": "VIP", "color": "#FF0000"}]
         assert body["phones"] == [
             {"number": "+5511999998888", "type": "mobile", "is_primary": True}
@@ -329,6 +331,7 @@ class TestDetailUpdateDelete:
         )
         assert response.status_code == 200
         assert response.json()["owner_id"] is None
+        assert response.json()["owner_name"] is None
 
     @pytest.mark.parametrize(
         "payload",
