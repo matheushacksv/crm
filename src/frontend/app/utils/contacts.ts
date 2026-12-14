@@ -1,3 +1,5 @@
+import { formatPhone } from './format'
+
 /** Characters a phone number may be typed with: digits, spaces, "+", "(", ")", "-" and ".". */
 export const PHONE_CHARS = /^[\d\s()+.-]+$/
 
@@ -33,4 +35,49 @@ export const EMAIL_TYPE_LABELS: Record<string, string> = { work: 'Trabalho', per
 /** The primary phone/e-mail, or the first one. */
 export function primaryContact<T extends { is_primary: boolean }>(items: T[]): T | undefined {
   return items.find(item => item.is_primary) ?? items[0]
+}
+
+/** A phone or e-mail being edited: `value` is the number (formatted) or the address. */
+export interface ContactRow {
+  value: string
+  type: string
+  is_primary: boolean
+}
+
+interface ContactPoints {
+  phones: { number: string, type: string, is_primary: boolean }[]
+  emails: { email: string, type: string, is_primary: boolean }[]
+}
+
+/** A person's/corporation's phones and e-mails as editable rows. */
+export function toContactRows({ phones, emails }: ContactPoints) {
+  return {
+    phones: phones.map(p => ({ value: formatPhone(p.number), type: p.type, is_primary: p.is_primary })) as ContactRow[],
+    emails: emails.map(e => ({ value: e.email, type: e.type, is_primary: e.is_primary })) as ContactRow[]
+  }
+}
+
+/** Rows back to the API's lists. Blank rows are dropped; with no primary left, the backend makes the first one primary. */
+export function fromContactRows(rows: { phones: ContactRow[], emails: ContactRow[] }): ContactPoints {
+  const filled = (list: ContactRow[]) => list.filter(row => row.value.trim())
+  return {
+    phones: filled(rows.phones).map(row => ({ number: row.value.trim(), type: row.type, is_primary: row.is_primary })),
+    emails: filled(rows.emails).map(row => ({ email: row.value.trim(), type: row.type, is_primary: row.is_primary }))
+  }
+}
+
+/** Form errors for invalid phones/e-mails, named "phones.0", "emails.1"… like the ContactRows fields. */
+export function contactRowErrors(rows: { phones?: ContactRow[], emails?: ContactRow[] }) {
+  const errors: { name: string, message: string }[] = []
+  rows.phones?.forEach((row, i) => {
+    if (row.value.trim() && !isValidPhone(row.value)) {
+      errors.push({ name: `phones.${i}`, message: 'Telefone inválido, ex.: (11) 98765-4321.' })
+    }
+  })
+  rows.emails?.forEach((row, i) => {
+    if (row.value.trim() && !isValidEmail(row.value)) {
+      errors.push({ name: `emails.${i}`, message: 'E-mail inválido, ex.: nome@empresa.com.br.' })
+    }
+  })
+  return errors
 }
