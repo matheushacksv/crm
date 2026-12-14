@@ -12,7 +12,9 @@ const PERSON = {
   id: 7,
   name: 'Marina Souza',
   cpf: '52998224725',
+  owner_id: 3,
   owner_name: 'Bia',
+  corporation_id: 4,
   corporation_name: 'Acme Ltda',
   tags: [{ id: 1, name: 'VIP', color: '#FF0000' }],
   phones: [{ number: '+5511987654321', type: 'mobile', is_primary: true }],
@@ -55,7 +57,7 @@ function serve({ activities = [activity(1, 'Ligar', false), activity(2, 'Enviar 
 let mounted: { unmount: () => void } | undefined
 
 async function mountPage() {
-  const wrapper = await mountSuspended(PersonPage, { attachTo: document.body, global: { stubs: { ActivityModal: true } } })
+  const wrapper = await mountSuspended(PersonPage, { attachTo: document.body, global: { stubs: { ActivityModal: true, PersonEditModal: true } } })
   mounted = wrapper
   await flushPromises()
   return wrapper
@@ -150,6 +152,21 @@ describe('person page', () => {
     expect(document.body.textContent).toContain('Nenhuma atividade ainda.')
     await openTab('Negócios')
     expect(document.body.textContent).toContain('Nenhum negócio ainda.')
+  })
+
+  it('edits the person in a modal, and reloads after saving', async () => {
+    serve()
+    const wrapper = await mountPage()
+    const modal = () => wrapper.findComponent({ name: 'PersonEditModal' })
+    expect(modal().props()).toMatchObject({ open: false, person: expect.objectContaining({ id: 7 }) })
+
+    await wrapper.find('[data-testid="edit-person"]').trigger('click')
+    expect(modal().props('open')).toBe(true)
+
+    request.mockClear()
+    modal().vm.$emit('saved')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/companies/c1/people/7')
   })
 
   it('shows the API error', async () => {
