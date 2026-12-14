@@ -89,6 +89,7 @@ class ActivityPatch(Schema):
     participant_ids: list[int] | None = None
     reminder_minutes: ReminderValue | None = None
     done: bool | None = None
+    pinned: bool | None = None
 
     @model_validator(mode="after")
     def _reject_null(self) -> "ActivityPatch":
@@ -117,6 +118,7 @@ class ActivityOut(Schema):
     remind_at: datetime | None
     done: bool
     done_at: datetime | None
+    pinned_at: datetime | None
     owner_id: int | None
     owner_name: str | None
     created_at: datetime

@@ -71,6 +71,7 @@ class ActivityAdmin(SoftDeleteAdmin):
         "remind_at",
         "done",
         "done_at",
+        "pinned_at",
         "created_at",
         "updated_at",
         "deleted_at",

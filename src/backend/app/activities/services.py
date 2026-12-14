@@ -37,6 +37,7 @@ ACTIVITY_FIELDS = frozenset(
         "participant_ids",
         "reminder_minutes",
         "done",
+        "pinned",
     }
 )
 
@@ -375,6 +376,9 @@ def update_activity(*, actor: Membership, activity_id: int, **fields: Any) -> Ac
     done = fields.get("done", activity.done)
     if done != activity.done:
         activity.done_at = timezone.now() if done else None
+    pinned = fields.pop("pinned", None)
+    if pinned is not None:
+        activity.pinned_at = (activity.pinned_at or timezone.now()) if pinned else None
     for key, value in fields.items():
         setattr(activity, key, value)
     if activity.reminder_minutes is not None and activity.due_time is None:
