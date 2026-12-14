@@ -36,6 +36,7 @@ const ACTIVITY: Activity = {
   priority: 'high',
   location: 'Sala 2',
   reminder_minutes: 15,
+  remind_at: '2026-12-20T18:15:00Z',
   done: false,
   done_at: null,
   owner_id: 4,
@@ -58,11 +59,12 @@ function mockApi(write: (url: string, opts: { method: string, body?: unknown }) 
   })
 }
 
-async function mountModal(activity: Activity | null = null) {
+async function mountModal(activity: Activity | null = null, dealOwnerId: number | null = null) {
   const events: Record<string, unknown[][]> = { saved: [], deleted: [], open: [] }
   const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(ActivityModal, {
     'open': true,
     'dealId': 5,
+    dealOwnerId,
     activity,
     'onSaved': (...args: unknown[]) => events.saved!.push(args),
     'onDeleted': (...args: unknown[]) => events.deleted!.push(args),
@@ -163,7 +165,7 @@ describe('activity modal', () => {
     expect(writes()).toEqual([])
   })
 
-  it('edits an activity, sending every field', async () => {
+  it('edits someone else\'s activity, leaving their alarm out', async () => {
     mockApi()
     const { events } = await mountModal(ACTIVITY)
 
@@ -184,7 +186,6 @@ describe('activity modal', () => {
         priority: 'high',
         location: 'Sala 2',
         participant_ids: [2],
-        reminder_minutes: 15,
         note: 'Levar contrato',
         done: false
       }
@@ -228,6 +229,41 @@ describe('activity modal', () => {
 
     expect(document.querySelector('[data-testid="activity-error"]')).not.toBeNull()
     expect(events.deleted).toEqual([])
+  })
+
+  it('assigns a new activity to the deal owner, without an alarm', async () => {
+    mockApi()
+    await mountModal(null, 4)
+
+    expect(document.querySelector('[data-testid="show-reminder"]')).toBeNull()
+    await submit()
+
+    const body = writes()[0]![1].body
+    expect(body.owner_id).toBe(4)
+    expect(body).not.toHaveProperty('reminder_minutes')
+  })
+
+  it('sets an alarm on your own activity with "+ Alarme"', async () => {
+    mockApi()
+    await mountModal(null, 3)
+    expect(document.body.textContent).not.toContain('Sem alarme')
+
+    await setValue(document.querySelector<HTMLInputElement>('input[type="time"]')!, '10:00')
+    document.querySelector<HTMLButtonElement>('[data-testid="show-reminder"]')!.click()
+    await flushPromises()
+    await submit()
+
+    expect(writes()[0]![1].body).toMatchObject({ owner_id: 3, due_time: '10:00', reminder_minutes: 15 })
+  })
+
+  it('shows the alarm of your own activity', async () => {
+    mockApi()
+    await mountModal({ ...ACTIVITY, owner_id: 3 })
+
+    expect(document.querySelector('[data-testid="show-reminder"]')).toBeNull()
+    await submit()
+
+    expect(writes()[0]![1].body).toMatchObject({ owner_id: 3, reminder_minutes: 15 })
   })
 
   it('searches people to add as participants', async () => {

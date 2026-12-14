@@ -79,14 +79,33 @@
           />
         </UFormField>
 
-        <UFormField label="Lembrete" name="reminder_minutes" :hint="state.due_time ? undefined : 'precisa de hora'">
-          <USelect
-            v-model="state.reminder_minutes"
-            :items="REMINDER_ITEMS"
-            :disabled="!state.due_time"
-            class="w-full"
+        <!-- Alarms are personal: only on your own activities. -->
+        <template v-if="isMine">
+          <UFormField
+            v-if="showReminder"
+            label="Alarme"
+            name="reminder_minutes"
+            :hint="state.due_time ? undefined : 'precisa de hora'"
+          >
+            <USelect
+              v-model="state.reminder_minutes"
+              :items="REMINDER_ITEMS"
+              :disabled="!state.due_time"
+              class="w-full"
+            />
+          </UFormField>
+          <UButton
+            v-else
+            label="Alarme"
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="link"
+            size="xs"
+            class="px-0"
+            data-testid="show-reminder"
+            @click="showReminder = true; state.reminder_minutes = DEFAULT_REMINDER"
           />
-        </UFormField>
+        </template>
 
         <UFormField label="Anotações" name="note">
           <UTextarea v-model="state.note" :rows="3" autoresize class="w-full" />
@@ -138,7 +157,7 @@ interface PersonRef {
   name: string
 }
 
-const props = defineProps<{ dealId: number, activity?: Activity | null }>()
+const props = defineProps<{ dealId: number, dealOwnerId?: number | null, activity?: Activity | null }>()
 const emit = defineEmits<{ saved: [activity: Activity], deleted: [id: number] }>()
 const open = defineModel<boolean>('open', { default: false })
 
@@ -149,7 +168,8 @@ const PRIORITY_ITEMS = [
   ...Object.entries(PRIORITY_LABELS).map(([value, label]) => ({ value, label }))
 ]
 const DURATION_ITEMS = [{ value: NONE, label: '—' }, ...DURATION_OPTIONS]
-const REMINDER_ITEMS = [{ value: NONE, label: 'Sem lembrete' }, ...REMINDER_OPTIONS]
+const REMINDER_ITEMS = [{ value: NONE, label: 'Sem alarme' }, ...REMINDER_OPTIONS]
+const DEFAULT_REMINDER = 15
 
 const api = useApi()
 const toast = useToast()
@@ -164,7 +184,8 @@ function stateFrom(activity?: Activity | null) {
     due_date: activity?.due_date ?? isoDate(new Date()),
     due_time: activity?.due_time?.slice(0, 5) ?? '',
     duration: activity?.duration ?? NONE,
-    owner_id: activity ? activity.owner_id ?? undefined : user.value?.id,
+    // A new activity goes to whoever owns the deal.
+    owner_id: activity ? activity.owner_id ?? undefined : props.dealOwnerId ?? user.value?.id,
     priority: activity?.priority || 'none',
     location: activity?.location ?? '',
     participants: [...(activity?.participants ?? [])] as PersonRef[],
@@ -181,6 +202,15 @@ const types = ref<ActivityType[]>([])
 const members = ref<Member[]>([])
 const peopleSearch = ref('')
 const peopleFound = ref<PersonRef[]>([])
+const showReminder = ref(false)
+
+const isMine = computed(() => state.owner_id === user.value?.id)
+// A new owner starts without the previous owner's alarm (the backend drops it too).
+watch(() => state.owner_id, (owner) => {
+  if (owner === props.activity?.owner_id) return
+  state.reminder_minutes = NONE
+  showReminder.value = false
+})
 
 const ownerItems = computed(() => members.value.map(m => ({ label: m.name || m.email, value: m.user_id })))
 // Picked participants stay listed even when the search doesn't return them.
@@ -193,6 +223,7 @@ const peopleItems = computed(() => [
 watch(open, async (isOpen) => {
   if (!isOpen || !company.value) return
   Object.assign(state, stateFrom(props.activity))
+  showReminder.value = state.reminder_minutes !== NONE
   errorMessage.value = ''
   const base = `/companies/${company.value.id}`
   try {
@@ -257,9 +288,10 @@ async function onSubmit() {
     priority: state.priority === 'none' ? '' : state.priority,
     location: state.location.trim(),
     participant_ids: state.participants.map(p => p.id),
+    note: state.note,
+    // Someone else's alarm is theirs: left out, the backend keeps it (or drops it with a new owner).
     // A reminder needs a time to ring.
-    reminder_minutes: (state.due_time && state.reminder_minutes) || null,
-    note: state.note
+    ...(isMine.value && { reminder_minutes: (state.due_time && state.reminder_minutes) || null })
   }
   if (body.reminder_minutes) askNotificationPermission()
   const url = `/companies/${company.value.id}/activities`
