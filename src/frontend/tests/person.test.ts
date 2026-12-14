@@ -1,0 +1,145 @@
+import { flushPromises } from '@vue/test-utils'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import PersonPage from '~/pages/people/[id].vue'
+
+const { request } = vi.hoisted(() => ({ request: vi.fn() }))
+
+mockNuxtImport('useApi', () => () => ({ request }))
+mockNuxtImport('useRoute', () => () => ({ params: { id: '7' } }))
+
+const PERSON = {
+  id: 7,
+  name: 'Marina Souza',
+  cpf: '52998224725',
+  owner_name: 'Bia',
+  corporation_name: 'Acme Ltda',
+  tags: [{ id: 1, name: 'VIP', color: '#FF0000' }],
+  phones: [{ number: '+5511987654321', type: 'mobile', is_primary: true }],
+  emails: [{ email: 'marina@acme.com', type: 'work', is_primary: true }],
+  created_at: '2026-12-03T15:00:00Z'
+}
+
+function activity(id: number, subject: string, done: boolean) {
+  return {
+    id,
+    type: { id: 1, name: 'Ligação', icon: 'phone' },
+    subject,
+    due_date: '2026-12-20',
+    due_time: null,
+    deal_id: 21,
+    deal_name: 'Renovação',
+    owner_name: 'Bia',
+    done
+  }
+}
+
+const DEALS = [
+  { id: 21, name: 'Renovação', value: '1500.00', status: 'open', owner_name: 'Bia' },
+  { id: 22, name: 'Implantação', value: '0.00', status: 'won', owner_name: null }
+]
+
+function page(results: unknown[]) {
+  return { count: results.length, next: null, previous: null, results }
+}
+
+function serve({ activities = [activity(1, 'Ligar', false), activity(2, 'Enviar proposta', true)], deals = DEALS } = {}) {
+  request.mockImplementation(async (url: string) => {
+    if (url === '/companies/c1/people/7') return PERSON
+    if (url === '/companies/c1/activities') return page(activities)
+    if (url === '/companies/c1/deals') return page(deals)
+    throw new Error(`unexpected ${url}`)
+  })
+}
+
+let mounted: { unmount: () => void } | undefined
+
+async function mountPage() {
+  const wrapper = await mountSuspended(PersonPage, { attachTo: document.body })
+  mounted = wrapper
+  await flushPromises()
+  return wrapper
+}
+
+async function openTab(label: string) {
+  const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes(label))!
+  tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+  await flushPromises()
+}
+
+function text(selector: string) {
+  return [...document.querySelectorAll(selector)].map(el => el.textContent?.replace(/\s+/g, ' ').trim())
+}
+
+describe('person page', () => {
+  beforeEach(() => {
+    request.mockReset()
+    useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
+    clearNuxtData('person-7')
+  })
+
+  afterEach(() => {
+    mounted?.unmount()
+    document.body.innerHTML = ''
+  })
+
+  it('shows the person\'s details', async () => {
+    serve()
+    await mountPage()
+
+    const details = document.querySelector('[data-testid="person-details"]')!.textContent!
+    for (const value of ['VIP', 'Acme Ltda', 'Bia', '529.982.247-25', '03/12/2026', '(11) 98765-4321', 'Celular/WhatsApp', 'marina@acme.com', 'Trabalho']) {
+      expect(details).toContain(value)
+    }
+    expect(document.querySelector('a[href="tel:+5511987654321"]')).not.toBeNull()
+    expect(document.querySelector('a[href="mailto:marina@acme.com"]')).not.toBeNull()
+  })
+
+  it('loads the person\'s activities and deals', async () => {
+    serve()
+    await mountPage()
+
+    const query = { person_id: '7', page_size: 100 }
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query })
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query })
+  })
+
+  it('lists pending then done activities, each linking to its deal', async () => {
+    serve()
+    await mountPage()
+
+    expect(text('section h3')).toEqual(['Pendentes', 'Concluídas'])
+    expect(text('[data-testid="activity-row"] p')).toEqual(['Ligar', 'Enviar proposta'])
+    expect(document.querySelector('[data-testid="activity-row"] a')!.getAttribute('href')).toBe('/deals/21')
+  })
+
+  it('lists the deals with their value and status', async () => {
+    serve()
+    await mountPage()
+
+    await openTab('Negócios')
+
+    const cells = [...document.querySelectorAll('[data-testid="deal-row"]')].map(row => [...row.children].map(c => c.textContent?.trim()))
+    expect(cells).toEqual([
+      ['Renovação', 'Bia', formatMoney('1500.00'), 'Aberto'],
+      ['Implantação', formatMoney('0.00'), 'Ganho']
+    ])
+    expect(document.querySelector('[data-testid="deal-row"] a')!.getAttribute('href')).toBe('/deals/21')
+  })
+
+  it('says when there is no history yet', async () => {
+    serve({ activities: [], deals: [] })
+    await mountPage()
+
+    expect(document.body.textContent).toContain('Nenhuma atividade ainda.')
+    await openTab('Negócios')
+    expect(document.body.textContent).toContain('Nenhum negócio ainda.')
+  })
+
+  it('shows the API error', async () => {
+    request.mockRejectedValue(new Error('boom'))
+    await mountPage()
+
+    expect(document.body.textContent).toContain(UNKNOWN_MESSAGE)
+  })
+})

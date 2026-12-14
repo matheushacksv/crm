@@ -61,10 +61,13 @@ const { company } = useCompany()
 
 useReminders().start()
 
-const navItems: NavigationMenuItem[] = [
-  { label: 'Funil', icon: 'i-lucide-kanban', to: '/' },
-  { label: 'Pessoas', icon: 'i-lucide-users', to: '/people' }
-]
+const route = useRoute()
+
+// A section stays highlighted on its detail pages (/deals/7 is the funnel's, /people/7 the people's).
+const navItems = computed<NavigationMenuItem[]>(() => [
+  { label: 'Funil', icon: 'i-lucide-kanban', to: '/', active: route.path === '/' || route.path.startsWith('/deals/') },
+  { label: 'Pessoas', icon: 'i-lucide-users', to: '/people', active: route.path.startsWith('/people') }
+])
 
 const loggingOut = ref(false)
 
