@@ -24,13 +24,13 @@ STAGE_HAS_DEALS = "This stage has deals. Move or delete them first."
 STAGE_FIELDS = frozenset({"name", "probability", "rotting_days"})
 
 # Seeded into every new company so the funnel works out of the box.
-DEFAULT_PIPELINE_NAME = "Sales"
+DEFAULT_PIPELINE_NAME = "Vendas"
 DEFAULT_STAGES: tuple[tuple[str, int], ...] = (
-    ("Qualified", 10),
-    ("Contact made", 20),
-    ("Demo scheduled", 40),
-    ("Proposal made", 60),
-    ("Negotiations started", 80),
+    ("Qualificado", 10),
+    ("Contato feito", 20),
+    ("Demo agendada", 40),
+    ("Proposta feita", 60),
+    ("Negociação iniciada", 80),
 )
 
 
