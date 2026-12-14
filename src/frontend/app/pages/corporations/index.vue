@@ -51,6 +51,7 @@
 
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
+import { NuxtLink } from '#components'
 
 interface Corporation {
   id: number
@@ -97,7 +98,11 @@ const { data, status, error } = await useAsyncData(
 )
 
 const columns: TableColumn<Corporation>[] = [
-  { accessorKey: 'name', header: 'Nome' },
+  {
+    accessorKey: 'name',
+    header: 'Nome',
+    cell: ({ row }) => h(NuxtLink, { to: `/corporations/${row.original.id}`, class: 'text-highlighted hover:underline' }, () => row.original.name)
+  },
   {
     id: 'city',
     header: 'Cidade',

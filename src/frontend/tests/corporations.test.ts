@@ -64,6 +64,7 @@ describe('corporations list', () => {
       ['Acme Ltda', 'São Paulo/SP', '(11) 4444-5555', 'contato@acme.com', 'Bia', '3', '2'],
       ['Globex', '—', '—', '—', '—', '0', '0']
     ])
+    expect(document.querySelector('[data-testid="corporations-table"] tbody a')!.getAttribute('href')).toBe('/corporations/1')
   })
 
   it('says when nothing is found', async () => {

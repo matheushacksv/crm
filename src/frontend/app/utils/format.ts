@@ -29,6 +29,17 @@ export function formatCpf(cpf: string): string {
   return parts ? `${parts[1]}.${parts[2]}.${parts[3]}-${parts[4]}` : cpf
 }
 
+/** CNPJ as stored by the API (14 characters, digits or the new alphanumeric ones) read as "12.ABC.345/01DE-35". */
+export function formatCnpj(cnpj: string): string {
+  const parts = /^(\w{2})(\w{3})(\w{3})(\w{4})(\d{2})$/.exec(cnpj)
+  return parts ? `${parts[1]}.${parts[2]}.${parts[3]}/${parts[4]}-${parts[5]}` : cnpj
+}
+
+/** CEP "01310100" read as "01310-100". */
+export function formatZip(zip: string): string {
+  return /^\d{8}$/.test(zip) ? `${zip.slice(0, 5)}-${zip.slice(5)}` : zip
+}
+
 const DATE = new Intl.DateTimeFormat('pt-BR')
 const RELATIVE = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [

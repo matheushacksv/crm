@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCpf, formatDate, formatMoney, formatPhone, parseMoney, timeAgo } from '~/utils/format'
+import { formatCnpj, formatCpf, formatDate, formatMoney, formatPhone, formatZip, parseMoney, timeAgo } from '~/utils/format'
 
 describe('formatMoney', () => {
   it('formats the API decimal string as BRL', () => {
@@ -60,5 +60,15 @@ describe('formatCpf', () => {
   it('formats 11 digits and leaves anything else', () => {
     expect(formatCpf('52998224725')).toBe('529.982.247-25')
     expect(formatCpf('123')).toBe('123')
+  })
+})
+
+describe('formatCnpj and formatZip', () => {
+  it('formats complete values and leaves anything else', () => {
+    expect(formatCnpj('11222333000181')).toBe('11.222.333/0001-81')
+    expect(formatCnpj('12ABC34501DE35')).toBe('12.ABC.345/01DE-35')
+    expect(formatCnpj('123')).toBe('123')
+    expect(formatZip('01310100')).toBe('01310-100')
+    expect(formatZip('0131')).toBe('0131')
   })
 })
