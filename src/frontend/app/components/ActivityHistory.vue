@@ -4,6 +4,15 @@
     <p v-if="!activities.length" class="text-sm text-muted">
       Nenhuma atividade ainda.
     </p>
+    <template v-else>
+      <div class="mb-3 flex flex-wrap gap-x-4 gap-y-1">
+        <FilterChips v-model="statuses" label="Situação" :options="statusOptions" />
+        <FilterChips v-model="dues" label="Data" :options="dueOptions" />
+      </div>
+      <p v-if="!groups.length" class="text-sm text-muted">
+        Nenhuma atividade com esses filtros.
+      </p>
+    </template>
     <section v-for="group in groups" :key="group.label" class="not-first:mt-4">
       <h3 class="text-xs font-medium text-muted">
         {{ group.label }}
@@ -55,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Activity } from '~/utils/activities'
+import type { Activity, DueStatus } from '~/utils/activities'
 
 const props = defineProps<{ activities: Activity[] }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -68,8 +77,33 @@ function openActivity(activity: Activity) {
   modalOpen.value = true
 }
 
+type Status = 'open' | 'done'
+const STATUS_LABELS: Record<Status, string> = { open: 'Abertas', done: 'Concluídas' }
+const DUE_LABELS: Record<DueStatus, string> = { overdue: 'Atrasadas', today: 'Hoje', later: 'Futuras' }
+
+// Both filters start with every option on; an activity shows when it matches both.
+const statuses = ref<Status[]>(['open', 'done'])
+const dues = ref<DueStatus[]>(['overdue', 'today', 'later'])
+
+const statusOf = (a: Activity): Status => a.done ? 'done' : 'open'
+const dueOf = (a: Activity) => dueStatus(a.due_date, a.due_time)
+
+// Each filter counts within the other one's selection.
+const statusOptions = computed(() => (Object.keys(STATUS_LABELS) as Status[]).map(value => ({
+  value,
+  label: STATUS_LABELS[value],
+  count: props.activities.filter(a => statusOf(a) === value && dues.value.includes(dueOf(a))).length
+})))
+const dueOptions = computed(() => (Object.keys(DUE_LABELS) as DueStatus[]).map(value => ({
+  value,
+  label: DUE_LABELS[value],
+  count: props.activities.filter(a => dueOf(a) === value && statuses.value.includes(statusOf(a))).length
+})))
+
+const visible = computed(() => props.activities.filter(a => statuses.value.includes(statusOf(a)) && dues.value.includes(dueOf(a))))
+
 const groups = computed(() => [
-  { label: 'Pendentes', items: props.activities.filter(a => !a.done) },
-  { label: 'Concluídas', items: props.activities.filter(a => a.done) }
+  { label: 'Pendentes', items: visible.value.filter(a => !a.done) },
+  { label: 'Concluídas', items: visible.value.filter(a => a.done) }
 ].filter(group => group.items.length))
 </script>
