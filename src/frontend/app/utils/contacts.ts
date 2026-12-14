@@ -25,3 +25,7 @@ export function isValidPhone(value: string): boolean {
 export function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(value.trim())
 }
+
+/** Phone and e-mail types (backend `PhoneType` / `EmailType`) in pt-BR. */
+export const PHONE_TYPE_LABELS: Record<string, string> = { mobile: 'Celular/WhatsApp', work: 'Trabalho', home: 'Casa', other: 'Outro' }
+export const EMAIL_TYPE_LABELS: Record<string, string> = { work: 'Trabalho', personal: 'Pessoal', other: 'Outro' }

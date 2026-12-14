@@ -11,6 +11,17 @@
             aria-label="Voltar para pessoas"
           />
         </template>
+        <template #right>
+          <UButton
+            v-if="data"
+            label="Editar"
+            icon="i-lucide-pencil"
+            color="neutral"
+            variant="outline"
+            data-testid="edit-person"
+            @click="editOpen = true"
+          />
+        </template>
       </UDashboardNavbar>
     </template>
 
@@ -65,7 +76,7 @@
                 </dd>
                 <dd v-for="phone in data.person.phones" :key="phone.number" class="text-sm">
                   <a :href="`tel:${phone.number}`" class="text-highlighted hover:underline">{{ formatPhone(phone.number) }}</a>
-                  <span class="ms-1 text-xs text-muted">{{ PHONE_TYPES[phone.type] ?? phone.type }}</span>
+                  <span class="ms-1 text-xs text-muted">{{ PHONE_TYPE_LABELS[phone.type] ?? phone.type }}</span>
                 </dd>
               </div>
 
@@ -78,7 +89,7 @@
                 </dd>
                 <dd v-for="email in data.person.emails" :key="email.email" class="truncate text-sm">
                   <a :href="`mailto:${email.email}`" class="text-highlighted hover:underline">{{ email.email }}</a>
-                  <span class="ms-1 text-xs text-muted">{{ EMAIL_TYPES[email.type] ?? email.type }}</span>
+                  <span class="ms-1 text-xs text-muted">{{ EMAIL_TYPE_LABELS[email.type] ?? email.type }}</span>
                 </dd>
               </div>
             </dl>
@@ -159,6 +170,8 @@
           @saved="refresh()"
           @deleted="refresh()"
         />
+
+        <PersonEditModal v-model:open="editOpen" :person="data.person" @saved="refresh()" />
       </div>
     </template>
   </UDashboardPanel>
@@ -166,17 +179,12 @@
 
 <script setup lang="ts">
 import type { TabsItem } from '@nuxt/ui'
+import type { EditablePerson } from '~/components/PersonEditModal.vue'
 import type { Activity } from '~/utils/activities'
 
-interface Person {
-  id: number
-  name: string
-  cpf: string
+interface Person extends EditablePerson {
   owner_name: string | null
-  corporation_name: string | null
   tags: { id: number, name: string, color: string }[]
-  phones: { number: string, type: string, is_primary: boolean }[]
-  emails: { email: string, type: string, is_primary: boolean }[]
   created_at: string
 }
 
@@ -190,8 +198,6 @@ interface Deal {
 
 defineOptions({ name: 'PersonPage' })
 
-const PHONE_TYPES: Record<string, string> = { mobile: 'Celular/WhatsApp', work: 'Trabalho', home: 'Casa', other: 'Outro' }
-const EMAIL_TYPES: Record<string, string> = { work: 'Trabalho', personal: 'Pessoal', other: 'Outro' }
 const STATUS = {
   open: { label: 'Aberto', color: 'neutral' },
   won: { label: 'Ganho', color: 'success' },
@@ -208,6 +214,8 @@ const api = useApi()
 const { company } = useCompany()
 
 const personId = computed(() => String(route.params.id))
+
+const editOpen = ref(false)
 
 // The modal stays mounted after the first open, so it can animate out.
 const editing = ref<Activity | null>(null)
