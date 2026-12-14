@@ -8,7 +8,11 @@ const DEAL: BoardDeal = {
   name: 'Implantação CRM',
   value: '2500.75',
   stage_id: 1,
+  person_id: 7,
+
   person_name: 'Ana Lima',
+  corporation_id: 4,
+
   corporation_name: 'Acme SA',
   owner_name: 'Bia',
   tags: [{ id: 5, name: 'Quente', color: '#ef4444' }],
@@ -29,6 +33,17 @@ describe('deal tooltip', () => {
     }
   })
 
+  it('links the corporation and the person to their pages', async () => {
+    const wrapper = await mountSuspended(DealTooltip, { props: { deal: DEAL, fields: ['contact'] } })
+    const links = wrapper.findAll('[data-testid="deal-hover-contact"] a')
+    expect(links.map(a => [a.text(), a.attributes('href')])).toEqual([['Acme SA', '/corporations/4'], ['Ana Lima', '/people/7']])
+
+    const personOnly = await mountSuspended(DealTooltip, {
+      props: { deal: { ...DEAL, corporation_id: null, corporation_name: null }, fields: ['contact'] }
+    })
+    expect(personOnly.find('[data-testid="deal-hover-contact"]').text()).toBe('Ana Lima')
+  })
+
   it('shows only the title when no field is chosen', async () => {
     const wrapper = await mountSuspended(DealTooltip, { props: { deal: DEAL, fields: [] } })
 
@@ -36,7 +51,7 @@ describe('deal tooltip', () => {
   })
 
   it('skips empty fields', async () => {
-    const empty = { ...DEAL, tags: [], person_name: null, corporation_name: null, owner_name: null }
+    const empty = { ...DEAL, tags: [], person_id: null, person_name: null, corporation_id: null, corporation_name: null, owner_name: null }
     const wrapper = await mountSuspended(DealTooltip, { props: { deal: empty, fields: ['tags', 'contact', 'owner'] } })
 
     expect(wrapper.text()).toBe('Implantação CRM')

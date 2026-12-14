@@ -9,7 +9,11 @@ const DEAL: BoardDeal = {
   name: 'Implantação CRM',
   value: '2500.75',
   stage_id: 1,
+  person_id: null,
+
   person_name: null,
+  corporation_id: 4,
+
   corporation_name: 'Acme SA',
   owner_name: null,
   tags: [],

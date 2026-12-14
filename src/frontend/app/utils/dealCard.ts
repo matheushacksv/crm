@@ -42,7 +42,9 @@ export interface BoardDeal {
   name: string
   value: string
   stage_id: number
+  person_id: number | null
   person_name: string | null
+  corporation_id: number | null
   corporation_name: string | null
   owner_name: string | null
   tags: DealTag[]

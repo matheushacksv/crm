@@ -21,7 +21,11 @@ function deal(next_activity_date: string | null, next_activity_time: string | nu
     name: 'Implantação',
     value: '0.00',
     stage_id: 1,
+    person_id: null,
+
     person_name: null,
+    corporation_id: null,
+
     corporation_name: null,
     owner_name: null,
     tags: [],

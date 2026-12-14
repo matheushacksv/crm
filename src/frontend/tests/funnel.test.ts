@@ -30,7 +30,11 @@ function deal(id: number, stageId: number, extra = {}) {
     name: `Negócio ${id}`,
     value: '1500.00',
     stage_id: stageId,
+    person_id: null,
+
     person_name: null,
+    corporation_id: null,
+
     corporation_name: null,
     owner_name: null,
     tags: [],

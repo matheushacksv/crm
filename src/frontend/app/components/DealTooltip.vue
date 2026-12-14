@@ -23,8 +23,15 @@
       <p v-else-if="field === 'value'" class="text-default">
         {{ formatMoney(deal.value) }}
       </p>
-      <p v-else-if="field === 'contact' && dealContact(deal)" class="text-muted">
-        {{ dealContact(deal) }}
+      <p v-else-if="field === 'contact' && contacts.length" class="text-muted" data-testid="deal-hover-contact">
+        <template v-for="(contact, i) in contacts" :key="contact.to">
+          <template v-if="i">
+            ·
+          </template>
+          <NuxtLink :to="contact.to" class="hover:text-highlighted hover:underline">
+            {{ contact.name }}
+          </NuxtLink>
+        </template>
       </p>
       <p v-else-if="field === 'owner' && deal.owner_name" class="flex items-center gap-1 text-muted">
         <UIcon name="i-lucide-user" class="shrink-0" />
@@ -47,5 +54,11 @@
 <script setup lang="ts">
 import type { BoardDeal, DealTooltipField } from '~/utils/dealCard'
 
-defineProps<{ deal: BoardDeal, fields: DealTooltipField[] }>()
+const props = defineProps<{ deal: BoardDeal, fields: DealTooltipField[] }>()
+
+// Corporation first, like the card's contact line; each opens its page.
+const contacts = computed(() => [
+  props.deal.corporation_id && { to: `/corporations/${props.deal.corporation_id}`, name: props.deal.corporation_name },
+  props.deal.person_id && { to: `/people/${props.deal.person_id}`, name: props.deal.person_name }
+].filter(contact => !!contact))
 </script>
