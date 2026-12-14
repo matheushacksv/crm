@@ -97,13 +97,13 @@ class TestCreate:
         response = api_client.get(f"{detail_url(company_id)}/pipelines")
         assert response.status_code == 200
         [pipeline] = response.json()["results"]
-        assert pipeline["name"] == "Sales"
+        assert pipeline["name"] == "Vendas"
         assert [s["name"] for s in pipeline["stages"]] == [
-            "Qualified",
-            "Contact made",
-            "Demo scheduled",
-            "Proposal made",
-            "Negotiations started",
+            "Qualificado",
+            "Contato feito",
+            "Demo agendada",
+            "Proposta feita",
+            "Negociação iniciada",
         ]
 
     @pytest.mark.parametrize("payload", [{}, {"name": ""}, {"name": "   "}, {"name": "a" * 151}])
