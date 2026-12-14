@@ -6,7 +6,7 @@ activities, like deals. All reads go through `for_tenant` / `get_for_tenant`.
 """
 
 from collections.abc import Iterable
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from django.db import transaction
@@ -39,6 +39,9 @@ ACTIVITY_FIELDS = frozenset(
         "done",
     }
 )
+
+# Changing any of these re-arms (or clears) `remind_at`; other edits keep a snooze.
+REMINDER_TRIGGERS = frozenset({"due_date", "due_time", "reminder_minutes", "done", "owner_id"})
 
 # Seeded into every new company (name, icon), in display order.
 DEFAULT_TYPES: tuple[tuple[str, str], ...] = (
@@ -118,6 +121,19 @@ def _check_choices(*, priority: str, reminder_minutes: int | None) -> None:
 def _due_moment(due_date: date, due_time: time | None) -> datetime:
     naive = datetime.combine(due_date, due_time or time.min)
     return timezone.make_aware(naive, timezone.get_default_timezone())
+
+
+NO_TIME = "A reminder needs a due time."
+NOT_OWN = "You can only set reminders on your own activities."
+SNOOZE_MINUTES = (5, 10)
+
+
+def _remind_at(
+    due_date: date, due_time: time | None, reminder_minutes: int | None, done: bool
+) -> datetime | None:
+    if reminder_minutes is None or due_time is None or done:
+        return None
+    return _due_moment(due_date, due_time) - timedelta(minutes=reminder_minutes)
 
 
 def _refresh_counters(activity: Activity, *, stamp: dict[str, Any]) -> None:
@@ -266,6 +282,11 @@ def create_activity(
     _check_owner(actor, owner_id)
     participants = _check_participants(actor, participant_ids)
     _check_choices(priority=priority, reminder_minutes=reminder_minutes)
+    if reminder_minutes is not None:
+        if due_time is None:
+            raise InvalidData(NO_TIME)
+        if owner_id != actor.user_id:
+            raise InvalidData(NOT_OWN)
     activity = Activity.objects.create(
         company=actor.company,
         type_id=type_id,
@@ -281,6 +302,7 @@ def create_activity(
         priority=priority,
         location=location,
         reminder_minutes=reminder_minutes,
+        remind_at=_remind_at(due_date, due_time, reminder_minutes, False),
     )
     activity.participants.set(participants)
     _refresh_counters(activity, stamp={})
@@ -308,16 +330,57 @@ def update_activity(*, actor: Membership, activity_id: int, **fields: Any) -> Ac
         priority=fields.get("priority", activity.priority),
         reminder_minutes=fields.get("reminder_minutes", activity.reminder_minutes),
     )
+    owner_id = fields.get("owner_id", activity.owner_id)
+    # Sending back the current reminder (a full form) isn't setting one.
+    sets_reminder = fields.get("reminder_minutes") not in (None, activity.reminder_minutes)
+    if sets_reminder and owner_id != actor.user_id:
+        raise InvalidData(NOT_OWN)
+    # Reminders are personal: a new owner starts without the previous owner's one.
+    if owner_id != activity.owner_id and not sets_reminder:
+        fields["reminder_minutes"] = None
     done = fields.get("done", activity.done)
     if done != activity.done:
         activity.done_at = timezone.now() if done else None
     for key, value in fields.items():
         setattr(activity, key, value)
+    if activity.reminder_minutes is not None and activity.due_time is None:
+        raise InvalidData(NO_TIME)
+    if fields.keys() & REMINDER_TRIGGERS:
+        activity.remind_at = _remind_at(
+            activity.due_date, activity.due_time, activity.reminder_minutes, activity.done
+        )
     activity.save()
     if participants is not None:
         activity.participants.set(participants)
     _refresh_counters(activity, stamp=_updated_by(actor.user_id))
     return get_activity(actor, activity.pk)
+
+
+def _own_activity(actor: Membership, activity_id: int, denied: str) -> Activity:
+    activity = get_activity(actor, activity_id)
+    if activity.owner_id != actor.user_id:
+        raise NotAllowed(denied)
+    return activity
+
+
+def snooze_reminder(*, actor: Membership, activity_id: int, minutes: int) -> Activity:
+    activity = _own_activity(actor, activity_id, "Only the activity owner can snooze its reminder.")
+    if activity.reminder_minutes is None or activity.done:
+        raise InvalidData("This activity has no reminder to snooze.")
+    if minutes not in SNOOZE_MINUTES:
+        raise InvalidData("Invalid snooze.")
+    activity.remind_at = timezone.now() + timedelta(minutes=minutes)
+    activity.save(update_fields=["remind_at", "updated_at"])
+    return get_activity(actor, activity_id)
+
+
+def dismiss_reminder(*, actor: Membership, activity_id: int) -> Activity:
+    activity = _own_activity(
+        actor, activity_id, "Only the activity owner can dismiss its reminder."
+    )
+    activity.remind_at = None
+    activity.save(update_fields=["remind_at", "updated_at"])
+    return get_activity(actor, activity_id)
 
 
 def delete_activity(*, actor: Membership, activity_id: int) -> None:
