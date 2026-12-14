@@ -107,7 +107,7 @@ def _set_contacts_alive(person: Person, alive: bool) -> None:
 def _queryset(actor: Membership) -> QuerySet[Person]:
     return (
         Person.objects.for_tenant(actor)
-        .select_related("owner")
+        .select_related("owner", "corporation")
         .prefetch_related("phones", "emails", "tags")
     )
 

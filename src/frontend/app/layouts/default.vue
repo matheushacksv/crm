@@ -62,7 +62,8 @@ const { company } = useCompany()
 useReminders().start()
 
 const navItems: NavigationMenuItem[] = [
-  { label: 'Funil', icon: 'i-lucide-kanban', to: '/' }
+  { label: 'Funil', icon: 'i-lucide-kanban', to: '/' },
+  { label: 'Pessoas', icon: 'i-lucide-users', to: '/people' }
 ]
 
 const loggingOut = ref(false)

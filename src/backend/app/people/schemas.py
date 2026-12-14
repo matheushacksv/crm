@@ -82,7 +82,9 @@ class PersonOut(Schema):
     last_name: str
     cpf: str
     owner_id: int | None
+    owner_name: str | None
     corporation_id: int | None
+    corporation_name: str | None
     tags: list[TagRefOut]
     phones: list[PhoneOut]
     emails: list[EmailOut]
@@ -104,6 +106,14 @@ class PersonOut(Schema):
     last_activity_deleted_at: datetime | None
     last_activity_updated_by_id: int | None
     last_activity_deleted_by_id: int | None
+
+    @staticmethod
+    def resolve_owner_name(obj):
+        return (obj.owner.name or obj.owner.email) if obj.owner else None
+
+    @staticmethod
+    def resolve_corporation_name(obj):
+        return obj.corporation.name if obj.corporation else None
 
     @staticmethod
     def resolve_tags(obj):

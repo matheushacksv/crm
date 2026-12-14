@@ -1,6 +1,7 @@
 import pytest
 
 from app.companies.models import Company, Role
+from app.corporations import services as corporation_services
 from app.people import services
 from app.people.models import Person
 from app.tags import services as tag_services
@@ -27,7 +28,9 @@ SHAPE = {
     "last_name",
     "cpf",
     "owner_id",
+    "owner_name",
     "corporation_id",
+    "corporation_name",
     "tags",
     "phones",
     "emails",
@@ -124,6 +127,8 @@ class TestShape:
         assert (body["first_name"], body["last_name"]) == ("Maria", "da Silva")
         assert body["cpf"] == "52998224725"
         assert body["owner_id"] == team["owner"].user_id
+        assert body["owner_name"] == team["owner"].user.email
+        assert body["corporation_name"] is None
         assert body["tags"] == [{"id": tag.pk, "name": "VIP", "color": "#FF0000"}]
         assert body["phones"] == [
             {"number": "+5511999998888", "type": "mobile", "is_primary": True}
@@ -187,6 +192,19 @@ class TestList:
         assert names(client, company, {"owner_id": team["member"].user_id}) == ["Tagged"]
         assert names(client, company, {"created_after": "2999-01-01T00:00:00Z"}) == []
         assert len(names(client, company, {"created_before": "2999-01-01T00:00:00Z"})) == 2
+
+    def test_names_the_owner_and_the_corporation(self, as_, team, company):
+        owner = team["member"].user
+        owner.name = "Bia Souza"
+        owner.save()
+        corp = corporation_services.create_corporation(actor=team["owner"], name="Acme Ltda")
+        services.create_person(
+            actor=team["owner"], name="Ana", owner_id=owner.pk, corporation_id=corp.pk
+        )
+
+        [body] = as_("owner").get(list_url(company)).json()["results"]
+
+        assert (body["owner_name"], body["corporation_name"]) == ("Bia Souza", "Acme Ltda")
 
 
 class TestCreate:
