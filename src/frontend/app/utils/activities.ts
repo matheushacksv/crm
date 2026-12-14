@@ -81,3 +81,10 @@ export function formatDue(date: string, time: string | null, now = new Date()): 
   const label = { [-1]: 'Ontem', 0: 'Hoje', 1: 'Amanhã' }[days] ?? day.toLocaleDateString('pt-BR')
   return time ? `${label} ${time.slice(0, 5)}` : label
 }
+
+/** When the reminder of a timed activity rings; null without a reminder or a time. */
+export function reminderAt(activity: Pick<Activity, 'due_date' | 'due_time' | 'reminder_minutes'>): Date | null {
+  if (!activity.due_time || !activity.reminder_minutes) return null
+  const due = new Date(`${activity.due_date}T${activity.due_time}`)
+  return new Date(due.getTime() - activity.reminder_minutes * 60_000)
+}

@@ -79,10 +79,11 @@
           />
         </UFormField>
 
-        <UFormField label="Lembrete" name="reminder_minutes">
+        <UFormField label="Lembrete" name="reminder_minutes" :hint="state.due_time ? undefined : 'precisa de hora'">
           <USelect
             v-model="state.reminder_minutes"
             :items="REMINDER_ITEMS"
+            :disabled="!state.due_time"
             class="w-full"
           />
         </UFormField>
@@ -152,6 +153,7 @@ const REMINDER_ITEMS = [{ value: NONE, label: 'Sem lembrete' }, ...REMINDER_OPTI
 
 const api = useApi()
 const toast = useToast()
+const reminders = useReminders()
 const { user } = useAuth()
 const { company } = useCompany()
 
@@ -255,9 +257,11 @@ async function onSubmit() {
     priority: state.priority === 'none' ? '' : state.priority,
     location: state.location.trim(),
     participant_ids: state.participants.map(p => p.id),
-    reminder_minutes: state.reminder_minutes || null,
+    // A reminder needs a time to ring.
+    reminder_minutes: (state.due_time && state.reminder_minutes) || null,
     note: state.note
   }
+  if (body.reminder_minutes) askNotificationPermission()
   const url = `/companies/${company.value.id}/activities`
   try {
     const saved = props.activity
@@ -266,6 +270,7 @@ async function onSubmit() {
     open.value = false
     toast.add({ title: props.activity ? 'Atividade atualizada' : 'Atividade agendada', color: 'success' })
     emit('saved', saved)
+    void reminders.reload()
   }
   catch (error) {
     errorMessage.value = apiErrorMessage(error)
@@ -283,6 +288,7 @@ async function onDelete() {
     open.value = false
     toast.add({ title: 'Atividade excluída', color: 'success' })
     emit('deleted', props.activity.id)
+    void reminders.reload()
   }
   catch (error) {
     errorMessage.value = apiErrorMessage(error)

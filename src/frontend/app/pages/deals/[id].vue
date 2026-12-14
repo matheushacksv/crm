@@ -182,6 +182,7 @@ const STATUS_LABELS: Record<Deal['status'], string> = { open: 'Aberto', won: 'Ga
 const route = useRoute()
 const api = useApi()
 const toast = useToast()
+const reminders = useReminders()
 const { company } = useCompany()
 
 const dealId = computed(() => String(route.params.id))
@@ -252,6 +253,7 @@ async function toggleDone(activity: Activity) {
       body: { done: !activity.done }
     })
     await refreshActivities()
+    void reminders.reload()
   }
   catch (err) {
     toast.add({ title: 'Não foi possível atualizar a atividade', description: apiErrorMessage(err), color: 'error' })
