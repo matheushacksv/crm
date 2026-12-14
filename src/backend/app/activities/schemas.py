@@ -114,6 +114,7 @@ class ActivityOut(Schema):
     priority: str
     location: str
     reminder_minutes: int | None
+    remind_at: datetime | None
     done: bool
     done_at: datetime | None
     owner_id: int | None
@@ -151,3 +152,8 @@ class ActivityFilter(TenantFilter):
     done: Annotated[bool | None, FilterLookup("done")] = None
     due_after: Annotated[date | None, FilterLookup("due_date__gte")] = None
     due_before: Annotated[date | None, FilterLookup("due_date__lte")] = None
+    remind_before: Annotated[datetime | None, FilterLookup("remind_at__lte")] = None
+
+
+class ReminderSnoozeIn(Schema):
+    minutes: Literal[5, 10]

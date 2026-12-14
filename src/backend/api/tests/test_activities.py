@@ -33,6 +33,7 @@ SHAPE = {
     "priority",
     "location",
     "reminder_minutes",
+    "remind_at",
     "done",
     "done_at",
     "owner_id",
@@ -283,14 +284,14 @@ class TestDetail:
 
 class TestPatch:
     def test_edit_fields_and_clear_nullables(self, as_, team, company, activity, meeting):
-        client = as_("member")
+        client = as_("owner")
         body = {
             "type_id": meeting.pk,
             "subject": " New ",
             "due_date": "2031-02-03",
             "due_time": "09:00:00",
             "duration": 30,
-            "owner_id": team["admin"].user_id,
+            "owner_id": team["owner"].user_id,
             "reminder_minutes": 5,
             "priority": "low",
             "note": "x",
@@ -305,7 +306,7 @@ class TestPatch:
         )
         assert (out["duration"], out["owner_id"], out["reminder_minutes"]) == (
             30,
-            team["admin"].user_id,
+            team["owner"].user_id,
             5,
         )
         cleared = {"due_time": None, "duration": None, "owner_id": None, "reminder_minutes": None}
@@ -562,3 +563,68 @@ def test_deal_list_query_count_is_constant(owner_client, company, deal, add, mak
     with CaptureQueriesContext(connection) as after:
         owner_client.get(deals_url(company))
     assert len(after) == len(before)
+
+
+class TestReminders:
+    @pytest.fixture
+    def reminded(self, team, deal, call):
+        def make(**kw):
+            return services.create_activity(
+                actor=team["owner"],
+                deal_id=deal.pk,
+                type_id=call.pk,
+                subject=kw.pop("subject", "R"),
+                due_date=date(2030, 1, 10),
+                due_time=kw.pop("due_time", time(10)),
+                reminder_minutes=15,
+                **kw,
+            )
+
+        return make
+
+    def test_output_and_filter_and_ordering(self, as_, company, reminded):
+        reminded(subject="late", due_time=time(18))
+        early = reminded(subject="early", due_time=time(9))
+        client = as_("owner")
+        assert (
+            client.get(detail_url(company, early))
+            .json()["remind_at"]
+            .startswith("2030-01-10T11:45:00")
+        )
+        q = {"ordering": "remind_at"}
+        assert subjects(client, company, q)[:2] == ["early", "late"]
+        q = {"remind_before": "2030-01-10T12:00:00Z"}
+        assert subjects(client, company, q) == ["early"]
+
+    def test_snooze_and_dismiss_need_a_token(self, client, company, reminded):
+        act = reminded()
+        for action in ("snooze", "dismiss"):
+            url = f"{detail_url(company, act)}/{action}"
+            assert client.post(url, {"minutes": 5}, content_type=JSON).status_code == 401
+
+    def test_owner_snoozes_and_dismisses(self, as_, company, reminded):
+        act = reminded()
+        client = as_("owner")
+        res = client.post(f"{detail_url(company, act)}/snooze", {"minutes": 10}, content_type=JSON)
+        assert res.status_code == 200
+        assert res.json()["remind_at"] != "2030-01-10T11:45:00Z"
+        res = client.post(f"{detail_url(company, act)}/dismiss")
+        assert (res.status_code, res.json()["remind_at"]) == (200, None)
+
+    def test_other_member_is_403(self, as_, company, reminded):
+        act = reminded()
+        client = as_("admin")
+        url = detail_url(company, act)
+        assert client.post(f"{url}/snooze", {"minutes": 5}, content_type=JSON).status_code == 403
+        assert client.post(f"{url}/dismiss").status_code == 403
+
+    def test_other_tenant_is_404(self, as_, company, other_tenant):
+        url = detail_url(company, other_tenant["activity"])
+        client = as_("owner")
+        assert client.post(f"{url}/snooze", {"minutes": 5}, content_type=JSON).status_code == 404
+        assert client.post(f"{url}/dismiss").status_code == 404
+
+    @pytest.mark.parametrize("body", [{"minutes": 7}, {}])
+    def test_invalid_minutes_is_422(self, as_, company, reminded, body):
+        url = f"{detail_url(company, reminded())}/snooze"
+        assert as_("owner").post(url, body, content_type=JSON).status_code == 422

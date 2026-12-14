@@ -121,7 +121,14 @@ def test_default_types(company):
 
 def test_create_links_person_only(actor, deal, activity_type, person):
     a = new(
-        actor, deal, activity_type, note="n", priority="high", location="Zoom", reminder_minutes=15
+        actor,
+        deal,
+        activity_type,
+        note="n",
+        priority="high",
+        location="Zoom",
+        reminder_minutes=15,
+        due_time=time(8),
     )
     assert (a.deal, a.person, a.corporation, a.owner) == (deal, person, None, actor.user)
     assert (a.note, a.priority, a.location, a.reminder_minutes, a.due_time) == (
@@ -129,7 +136,7 @@ def test_create_links_person_only(actor, deal, activity_type, person):
         "high",
         "Zoom",
         15,
-        None,
+        time(8),
     )
 
 
@@ -250,7 +257,7 @@ def test_update_fields(actor, team, deal, activity_type, person):
         due_date=date(2026, 4, 1),
         due_time=time(9, 30),
         duration=45,
-        owner_id=team["admin"].user_id,
+        owner_id=actor.user_id,
         note="x",
         priority="low",
         location="Room",
@@ -262,7 +269,7 @@ def test_update_fields(actor, team, deal, activity_type, person):
         "New",
         time(9, 30),
         45,
-        team["admin"].user_id,
+        actor.user_id,
     )
     assert (u.priority, u.reminder_minutes, list(u.participants.all())) == ("low", 5, [guest])
     assert (u.deal, u.person) == (deal, person)

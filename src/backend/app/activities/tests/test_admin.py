@@ -81,11 +81,8 @@ def test_edit_non_counter_fields(admin_client, team, activity):
     }
     assert admin_client.post(url("activity", "change", activity.pk), data).status_code == 302
     activity.refresh_from_db()
-    assert (activity.subject, activity.priority, activity.owner_id) == (
-        "Renamed",
-        "high",
-        team["admin"].user_id,
-    )
+    assert (activity.subject, activity.priority) == ("Renamed", "high")
+    assert activity.owner_id != team["admin"].user_id  # read-only: it'd drop the owner's reminder
     assert not activity.done  # read-only
 
 
@@ -113,3 +110,7 @@ def test_restore_conflict_is_reported(admin_client, activity, deal):
     deal_services.soft_delete_deal(deal)
     response = action(admin_client, "restore_selected", [activity])
     assert "Restore the deal first." in response.content.decode()
+
+
+def test_remind_at_is_read_only():
+    assert "remind_at" in ActivityAdmin(Activity, admin.site).readonly_fields

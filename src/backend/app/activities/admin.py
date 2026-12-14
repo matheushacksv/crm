@@ -33,10 +33,10 @@ class ActivityTypeAdmin(admin.ModelAdmin):
 
 
 class ActivityForm(forms.ModelForm):
-    # Only what doesn't touch the counters; the rest goes through the API.
+    # Only what touches neither the counters nor the owner's reminder; the rest via the API.
     class Meta:
         model = Activity
-        fields = ("subject", "note", "priority", "location", "owner")
+        fields = ("subject", "note", "priority", "location")
 
 
 @admin.register(Activity)
@@ -58,6 +58,7 @@ class ActivityAdmin(SoftDeleteAdmin):
     list_select_related = ("company", "type", "deal", "person", "corporation", "owner")
     readonly_fields = (
         "company",
+        "owner",
         "type",
         "due_date",
         "due_time",
@@ -67,6 +68,7 @@ class ActivityAdmin(SoftDeleteAdmin):
         "corporation",
         "participant_names",
         "reminder_minutes",
+        "remind_at",
         "done",
         "done_at",
         "created_at",

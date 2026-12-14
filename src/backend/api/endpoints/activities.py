@@ -11,7 +11,13 @@ from ninja_extra.schemas import PaginatedResponseSchema
 from api.endpoints.base import BaseController
 from api.listing import listing
 from app.activities import services
-from app.activities.schemas import ActivityFilter, ActivityIn, ActivityOut, ActivityPatch
+from app.activities.schemas import (
+    ActivityFilter,
+    ActivityIn,
+    ActivityOut,
+    ActivityPatch,
+    ReminderSnoozeIn,
+)
 from app.companies import services as companies
 
 # due_date + due_time as one timestamp; an all-day activity (null time) counts as 00:00.
@@ -35,6 +41,7 @@ class ActivityController(BaseController):
         ordering_fields={
             "due": DUE,
             "created_at": "created_at",
+            "remind_at": "remind_at",
             "subject": Lower("subject"),
         },
         default_ordering="due",
@@ -71,3 +78,23 @@ class ActivityController(BaseController):
         actor = companies.get_membership(self.current_user, company_id)
         services.delete_activity(actor=actor, activity_id=activity_id)
         return Status(204, None)
+
+    @route.post(
+        "/{company_id}/activities/{activity_id}/snooze",
+        response=ActivityOut,
+        url_name="activities-snooze",
+    )
+    def snooze_reminder(self, company_id: UUID, activity_id: int, payload: ReminderSnoozeIn):
+        actor = companies.get_membership(self.current_user, company_id)
+        return services.snooze_reminder(
+            actor=actor, activity_id=activity_id, minutes=payload.minutes
+        )
+
+    @route.post(
+        "/{company_id}/activities/{activity_id}/dismiss",
+        response=ActivityOut,
+        url_name="activities-dismiss",
+    )
+    def dismiss_reminder(self, company_id: UUID, activity_id: int):
+        actor = companies.get_membership(self.current_user, company_id)
+        return services.dismiss_reminder(actor=actor, activity_id=activity_id)

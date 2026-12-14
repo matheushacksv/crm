@@ -85,12 +85,21 @@ class Activity(TenantModel):
     reminder_minutes = models.PositiveSmallIntegerField(
         null=True, blank=True, choices=ReminderMinutes
     )
+    # The next moment the reminder rings (null = nothing to ring); a snooze moves it.
+    remind_at = models.DateTimeField(null=True, blank=True)
     done = models.BooleanField(default=False)
     done_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name_plural = "activities"
         ordering = ["done", "due_date", models.F("due_time").asc(nulls_first=True), "pk"]
+        indexes = [
+            models.Index(
+                fields=["owner", "remind_at"],
+                condition=models.Q(remind_at__isnull=False),
+                name="activity_owner_remind_at",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.subject
