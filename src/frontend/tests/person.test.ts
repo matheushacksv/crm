@@ -94,6 +94,7 @@ describe('person page', () => {
       expect(details).toContain(value)
     }
     expect(document.querySelector('a[href="tel:+5511987654321"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="person-details"] a[href="/corporations/4"]')!.textContent?.trim()).toBe('Acme Ltda')
     expect(document.querySelector('a[href="mailto:marina@acme.com"]')).not.toBeNull()
   })
 
