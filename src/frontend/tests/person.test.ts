@@ -55,7 +55,7 @@ function serve({ activities = [activity(1, 'Ligar', false), activity(2, 'Enviar 
 let mounted: { unmount: () => void } | undefined
 
 async function mountPage() {
-  const wrapper = await mountSuspended(PersonPage, { attachTo: document.body })
+  const wrapper = await mountSuspended(PersonPage, { attachTo: document.body, global: { stubs: { ActivityModal: true } } })
   mounted = wrapper
   await flushPromises()
   return wrapper
@@ -104,13 +104,29 @@ describe('person page', () => {
     expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query })
   })
 
-  it('lists pending then done activities, each linking to its deal', async () => {
+  it('lists pending then done activities with their deal', async () => {
     serve()
     await mountPage()
 
     expect(text('section h3')).toEqual(['Pendentes', 'Concluídas'])
-    expect(text('[data-testid="activity-row"] p')).toEqual(['Ligar', 'Enviar proposta'])
-    expect(document.querySelector('[data-testid="activity-row"] a')!.getAttribute('href')).toBe('/deals/21')
+    expect([...document.querySelectorAll('[data-testid="activity-open"]')].map(b => [...b.children].map(c => c.textContent?.trim()))).toEqual([['Ligar', 'Renovação'], ['Enviar proposta', 'Renovação']])
+  })
+
+  it('opens the activity in its modal, and reloads after a change', async () => {
+    serve()
+    const wrapper = await mountPage()
+    expect(wrapper.findComponent({ name: 'ActivityModal' }).exists()).toBe(false)
+
+    document.querySelectorAll<HTMLButtonElement>('[data-testid="activity-open"]')[1]!.click()
+    await flushPromises()
+
+    const modal = wrapper.findComponent({ name: 'ActivityModal' })
+    expect(modal.props()).toMatchObject({ open: true, dealId: 21, activity: expect.objectContaining({ id: 2 }) })
+
+    request.mockClear()
+    modal.vm.$emit('saved')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/companies/c1/people/7')
   })
 
   it('lists the deals with their value and status', async () => {

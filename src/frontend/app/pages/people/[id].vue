@@ -103,14 +103,20 @@
                     data-testid="activity-row"
                   >
                     <UIcon :name="activityIcon(activity.type.icon)" :title="activity.type.name" class="size-4 shrink-0 text-muted" />
-                    <div class="min-w-0 flex-1">
-                      <p class="truncate text-sm" :class="activity.done ? 'text-muted line-through' : 'text-highlighted'">
+                    <!-- Opens the activity; its deal is a link inside the modal. -->
+                    <button
+                      type="button"
+                      class="min-w-0 flex-1 text-start"
+                      data-testid="activity-open"
+                      @click="openActivity(activity)"
+                    >
+                      <span class="block truncate text-sm hover:underline" :class="activity.done ? 'text-muted line-through' : 'text-highlighted'">
                         {{ activity.subject }}
-                      </p>
-                      <NuxtLink :to="`/deals/${activity.deal_id}`" class="block truncate text-xs text-muted hover:underline">
+                      </span>
+                      <span class="block truncate text-xs text-muted">
                         {{ activity.deal_name }}
-                      </NuxtLink>
-                    </div>
+                      </span>
+                    </button>
                     <span v-if="activity.owner_name" class="hidden truncate text-xs text-muted sm:inline">
                       {{ activity.owner_name }}
                     </span>
@@ -144,6 +150,15 @@
             </template>
           </UTabs>
         </UCard>
+
+        <ActivityModal
+          v-if="editing"
+          v-model:open="activityOpen"
+          :deal-id="editing.deal_id"
+          :activity="editing"
+          @saved="refresh()"
+          @deleted="refresh()"
+        />
       </div>
     </template>
   </UDashboardPanel>
@@ -194,7 +209,16 @@ const { company } = useCompany()
 
 const personId = computed(() => String(route.params.id))
 
-const { data, status, error } = await useAsyncData(
+// The modal stays mounted after the first open, so it can animate out.
+const editing = ref<Activity | null>(null)
+const activityOpen = ref(false)
+
+function openActivity(activity: Activity) {
+  editing.value = activity
+  activityOpen.value = true
+}
+
+const { data, status, error, refresh } = await useAsyncData(
   () => `person-${personId.value}`,
   async () => {
     if (!company.value) return null
