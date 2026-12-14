@@ -51,6 +51,7 @@
 
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
+import { NuxtLink } from '#components'
 
 interface Contact {
   is_primary: boolean
@@ -103,7 +104,11 @@ function primary<T extends Contact>(items: T[]): T | undefined {
 }
 
 const columns: TableColumn<Person>[] = [
-  { accessorKey: 'name', header: 'Nome' },
+  {
+    accessorKey: 'name',
+    header: 'Nome',
+    cell: ({ row }) => h(NuxtLink, { to: `/people/${row.original.id}`, class: 'text-highlighted hover:underline' }, () => row.original.name)
+  },
   { accessorKey: 'corporation_name', header: 'Empresa', cell: ({ row }) => row.original.corporation_name ?? '—' },
   {
     id: 'phone',

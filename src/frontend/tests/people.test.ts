@@ -62,6 +62,7 @@ describe('people list', () => {
       ['Ana Souza', 'Acme Ltda', formatPhone('+5511999998888'), 'ana@acme.com', 'Bia', '2'],
       ['Caio', '—', '—', '—', '—', '0']
     ])
+    expect(document.querySelector('[data-testid="people-table"] tbody a')!.getAttribute('href')).toBe('/people/1')
   })
 
   it('says when nobody is found', async () => {

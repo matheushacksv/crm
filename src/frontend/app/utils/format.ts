@@ -23,6 +23,12 @@ export function formatPhone(number: string): string {
   return br ? `(${br[1]}) ${br[2]}-${br[3]}` : number
 }
 
+/** CPF as stored by the API (11 digits) read as "529.982.247-25"; anything else stays as stored. */
+export function formatCpf(cpf: string): string {
+  const parts = /^(\d{3})(\d{3})(\d{3})(\d{2})$/.exec(cpf)
+  return parts ? `${parts[1]}.${parts[2]}.${parts[3]}-${parts[4]}` : cpf
+}
+
 const DATE = new Intl.DateTimeFormat('pt-BR')
 const RELATIVE = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [

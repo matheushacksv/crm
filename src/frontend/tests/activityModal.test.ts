@@ -165,6 +165,26 @@ describe('activity modal', () => {
     expect(writes()).toEqual([])
   })
 
+  it('links an existing activity to its deal, closing the modal', async () => {
+    mockApi()
+    const { events } = await mountModal(ACTIVITY)
+
+    const link = document.querySelector<HTMLAnchorElement>('[data-testid="activity-deal"]')!
+    expect(link.textContent?.trim()).toBe('Implantação')
+    expect(link.getAttribute('href')).toBe('/deals/5')
+    link.click()
+    await flushPromises()
+
+    expect(events.open).toEqual([[false]])
+  })
+
+  it('shows no deal link when scheduling', async () => {
+    mockApi()
+    await mountModal()
+
+    expect(document.querySelector('[data-testid="activity-deal"]')).toBeNull()
+  })
+
   it('edits someone else\'s activity, leaving their alarm out', async () => {
     mockApi()
     const { events } = await mountModal(ACTIVITY)

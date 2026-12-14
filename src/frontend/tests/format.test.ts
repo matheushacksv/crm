@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatMoney, formatPhone, parseMoney, timeAgo } from '~/utils/format'
+import { formatCpf, formatDate, formatMoney, formatPhone, parseMoney, timeAgo } from '~/utils/format'
 
 describe('formatMoney', () => {
   it('formats the API decimal string as BRL', () => {
@@ -53,5 +53,12 @@ describe('dates', () => {
     ['2024-12-01T12:00:00Z', 'há 2 anos']
   ])('says %j was %j', (iso, expected) => {
     expect(timeAgo(iso, NOW)).toBe(expected)
+  })
+})
+
+describe('formatCpf', () => {
+  it('formats 11 digits and leaves anything else', () => {
+    expect(formatCpf('52998224725')).toBe('529.982.247-25')
+    expect(formatCpf('123')).toBe('123')
   })
 })

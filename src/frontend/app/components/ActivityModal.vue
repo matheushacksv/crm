@@ -19,6 +19,18 @@
           data-testid="activity-error"
         />
 
+        <p v-if="activity" class="text-sm text-muted">
+          Negócio:
+          <NuxtLink
+            :to="`/deals/${activity.deal_id}`"
+            class="font-medium text-primary hover:underline"
+            data-testid="activity-deal"
+            @click="open = false"
+          >
+            {{ activity.deal_name }}
+          </NuxtLink>
+        </p>
+
         <UFormField label="Tipo" name="type_id" required>
           <div class="flex flex-wrap gap-1" role="radiogroup" aria-label="Tipo">
             <UTooltip v-for="type in types" :key="type.id" :text="type.name">
