@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidEmail, isValidPhone } from '~/utils/contacts'
+import { contactRowErrors, fromContactRows, isValidEmail, isValidPhone, toContactRows } from '~/utils/contacts'
 
 describe('isValidPhone', () => {
   it.each([
@@ -38,4 +38,24 @@ describe('isValidEmail', () => {
     'rejects %j', (email) => {
       expect(isValidEmail(email)).toBe(false)
     })
+})
+
+describe('contact rows', () => {
+  it('round-trips, dropping blank rows and trimming', () => {
+    const rows = toContactRows({ phones: [{ number: '+5511987654321', type: 'mobile', is_primary: true }], emails: [] })
+    expect(rows.phones).toEqual([{ value: '(11) 98765-4321', type: 'mobile', is_primary: true }])
+
+    rows.phones.push({ value: '  ', type: 'work', is_primary: false })
+    rows.emails.push({ value: ' ana@acme.com ', type: 'work', is_primary: false })
+    expect(fromContactRows(rows)).toEqual({
+      phones: [{ number: '(11) 98765-4321', type: 'mobile', is_primary: true }],
+      emails: [{ email: 'ana@acme.com', type: 'work', is_primary: false }]
+    })
+  })
+
+  it('names the invalid rows and skips blank ones', () => {
+    const row = (value: string) => ({ value, type: 'work', is_primary: false })
+    expect(contactRowErrors({ phones: [row(''), row('123')], emails: [row('ana@')] }).map(e => e.name))
+      .toEqual(['phones.1', 'emails.0'])
+  })
 })

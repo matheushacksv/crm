@@ -11,6 +11,17 @@
             aria-label="Voltar para empresas"
           />
         </template>
+        <template #right>
+          <UButton
+            v-if="data"
+            label="Editar"
+            icon="i-lucide-pencil"
+            color="neutral"
+            variant="outline"
+            data-testid="edit-corporation"
+            @click="editOpen = true"
+          />
+        </template>
       </UDashboardNavbar>
     </template>
 
@@ -69,6 +80,8 @@
             </template>
           </UTabs>
         </UCard>
+
+        <CorporationEditModal v-model:open="editOpen" :corporation="data.corporation" @saved="refresh()" />
       </div>
     </template>
   </UDashboardPanel>
@@ -77,27 +90,14 @@
 <script setup lang="ts">
 import type { TabsItem } from '@nuxt/ui'
 import type { Email, Phone } from '~/components/ContactPicker.vue'
+import type { EditableCorporation } from '~/components/CorporationEditModal.vue'
 import type { HistoryDeal } from '~/components/DealHistory.vue'
 import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { Activity } from '~/utils/activities'
 
-interface Corporation {
-  id: number
-  name: string
-  cnpj: string
-  website: string
-  segment: string
-  zip_code: string
-  street: string
-  number: string
-  complement: string
-  neighborhood: string
-  city: string
-  state: string
+interface Corporation extends EditableCorporation {
   owner_name: string | null
   tags: { id: number, name: string, color: string }[]
-  phones: Phone[]
-  emails: Email[]
   created_at: string
 }
 
@@ -121,6 +121,7 @@ const api = useApi()
 const { company } = useCompany()
 
 const corporationId = computed(() => String(route.params.id))
+const editOpen = ref(false)
 
 const { data, status, error, refresh } = await useAsyncData(
   () => `corporation-${corporationId.value}`,

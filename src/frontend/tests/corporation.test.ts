@@ -21,6 +21,7 @@ const CORPORATION = {
   neighborhood: 'Bela Vista',
   city: 'São Paulo',
   state: 'SP',
+  owner_id: 3,
   owner_name: 'Bia',
   tags: [{ id: 1, name: 'Cliente', color: '#00AA00' }],
   phones: [{ number: '+551133334444', type: 'work', is_primary: true }],
@@ -62,7 +63,7 @@ function serve({ people = PEOPLE } = {}) {
 let mounted: { unmount: () => void } | undefined
 
 async function mountPage() {
-  const wrapper = await mountSuspended(CorporationPage, { attachTo: document.body, global: { stubs: { ActivityModal: true } } })
+  const wrapper = await mountSuspended(CorporationPage, { attachTo: document.body, global: { stubs: { ActivityModal: true, CorporationEditModal: true } } })
   mounted = wrapper
   await flushPromises()
   return wrapper
@@ -154,6 +155,21 @@ describe('corporation page', () => {
     wrapper.findComponent({ name: 'ActivityModal' }).vm.$emit('saved')
     await flushPromises()
 
+    expect(request).toHaveBeenCalledWith('/companies/c1/corporations/4')
+  })
+
+  it('edits the corporation in a modal, and reloads after saving', async () => {
+    serve()
+    const wrapper = await mountPage()
+    const modal = () => wrapper.findComponent({ name: 'CorporationEditModal' })
+    expect(modal().props()).toMatchObject({ open: false, corporation: expect.objectContaining({ id: 4 }) })
+
+    await wrapper.find('[data-testid="edit-corporation"]').trigger('click')
+    expect(modal().props('open')).toBe(true)
+
+    request.mockClear()
+    modal().vm.$emit('saved')
+    await flushPromises()
     expect(request).toHaveBeenCalledWith('/companies/c1/corporations/4')
   })
 
