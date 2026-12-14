@@ -17,6 +17,8 @@ export interface Activity {
   priority: '' | 'low' | 'medium' | 'high'
   location: string
   reminder_minutes: number | null
+  /** When the reminder rings next (a snooze moves it); null once answered or without one. */
+  remind_at: string | null
   done: boolean
   done_at: string | null
   owner_id: number | null

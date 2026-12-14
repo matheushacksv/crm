@@ -59,6 +59,8 @@ useHead({ bodyAttrs: { class: 'overflow-hidden' } })
 const { user, logout } = useAuth()
 const { company } = useCompany()
 
+useReminders().start()
+
 const navItems: NavigationMenuItem[] = [
   { label: 'Funil', icon: 'i-lucide-kanban', to: '/' }
 ]
