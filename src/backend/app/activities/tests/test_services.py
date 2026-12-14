@@ -399,3 +399,32 @@ def test_restore_needs_alive_deal(actor, deal, activity_type):
 def test_corporation_untouched_when_absent(actor, deal, activity_type, corporation):
     new(actor, deal, activity_type)
     assert Corporation.all_objects.get(pk=corporation.pk).activities_count == 0
+
+
+# ---------- following the deal's links ----------
+
+
+def test_activities_follow_the_deal_links(actor, deal, activity_type, person, corporation):
+    from app.deals import services as deal_services
+
+    alive = new(actor, deal, activity_type)
+    deleted = new(actor, deal, activity_type)
+    services.soft_delete_activity(deleted)
+
+    deal_services.update_deal(actor=actor, deal_id=deal.pk, corporation_id=corporation.pk)
+    links = set(Activity.all_objects.values_list("person_id", "corporation_id"))
+    assert links == {(person.pk, corporation.pk)}
+    assert counters(corporation)[0] == 1
+
+    deal_services.update_deal(actor=actor, deal_id=deal.pk, person_id=None)
+    assert Activity.all_objects.get(pk=alive.pk).person_id is None
+    assert counters(person)[0] == 0
+    assert counters(corporation)[0] == 1
+
+
+def test_unchanged_links_leave_activities_alone(actor, deal, activity_type, person):
+    from app.deals import services as deal_services
+
+    a = new(actor, deal, activity_type)
+    deal_services.update_deal(actor=actor, deal_id=deal.pk, name="Renamed")
+    assert Activity.objects.get(pk=a.pk).updated_at == a.updated_at

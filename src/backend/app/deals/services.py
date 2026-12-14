@@ -14,6 +14,7 @@ from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery, Sum
 from django.utils import timezone
 
 from app.activities.models import Activity
+from app.activities.services import follow_deal_links
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Membership
 from app.corporations.models import Corporation
@@ -262,6 +263,7 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
         person_ids=[old_person_id, deal.person_id],
         corporation_ids=[old_corporation_id, deal.corporation_id],
     )
+    follow_deal_links(deal, old_person_id=old_person_id, old_corporation_id=old_corporation_id)
     return get_deal(actor, deal.pk)
 
 

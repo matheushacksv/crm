@@ -137,14 +137,26 @@ def _remind_at(
 
 
 def _refresh_counters(activity: Activity, *, stamp: dict[str, Any]) -> None:
-    """Recompute the activity counters of the activity's deal, person and corporation
-    from the alive activities (never incremented, so they can't drift). `stamp` holds
-    the last-updated/deleted fields to write alongside."""
-    for model, field, pk in (
-        (Deal, "deal_id", activity.deal_id),
-        (Person, "person_id", activity.person_id),
-        (Corporation, "corporation_id", activity.corporation_id),
-    ):
+    """Recompute the activity counters of the activity's deal, person and corporation."""
+    _refresh_counters_of(
+        [
+            (Deal, "deal_id", activity.deal_id),
+            (Person, "person_id", activity.person_id),
+            (Corporation, "corporation_id", activity.corporation_id),
+        ],
+        stamp=stamp,
+    )
+
+
+def _refresh_counters_of(
+    targets: Iterable[tuple[type[Deal | Person | Corporation], str, int | None]],
+    *,
+    stamp: dict[str, Any],
+) -> None:
+    """Recompute the activity counters of the given records from the alive activities
+    (never incremented, so they can't drift). `stamp` holds the last-updated/deleted
+    fields to write alongside."""
+    for model, field, pk in targets:
         if pk is None:
             continue
         mine = Activity.objects.filter(**{field: pk})
@@ -170,6 +182,28 @@ def _refresh_counters(activity: Activity, *, stamp: dict[str, Any]) -> None:
             last_activity_at=_due_moment(*last_done) if last_done else None,
             **stamp,
         )
+
+
+def follow_deal_links(
+    deal: Deal, *, old_person_id: int | None, old_corporation_id: int | None
+) -> None:
+    """Point the deal's activities (deleted ones too, for a later restore) at the
+    deal's current person and corporation, so they show in the right histories.
+    Called by `update_deal` after it validated the new links."""
+    if (deal.person_id, deal.corporation_id) == (old_person_id, old_corporation_id):
+        return
+    Activity.all_objects.filter(deal=deal).update(
+        person_id=deal.person_id, corporation_id=deal.corporation_id
+    )
+    _refresh_counters_of(
+        [
+            (Person, "person_id", old_person_id),
+            (Person, "person_id", deal.person_id),
+            (Corporation, "corporation_id", old_corporation_id),
+            (Corporation, "corporation_id", deal.corporation_id),
+        ],
+        stamp={},
+    )
 
 
 def _updated_by(user_id: int) -> dict[str, Any]:
