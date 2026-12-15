@@ -43,6 +43,7 @@ const DEAL = {
   owner_id: 2,
   owner_name: 'Bia',
   tags: [{ id: 1, name: 'Quente', color: '#ef4444' }],
+  closed_at: null,
   created_at: '2026-12-10T12:00:00Z'
 }
 
@@ -158,6 +159,18 @@ describe('deal page', () => {
     const wrapper = await mountDeal()
 
     expect(stageButtons(wrapper).map(b => b.text())).toEqual(['3d · Qualificação', '2d · Proposta', 'Fechamento'])
+    vi.useRealTimers()
+  })
+
+  it('stops counting the stage days when the deal was closed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'))
+    STAGE_HISTORY = [{ stage_id: 2, entered_at: '2026-12-10T12:00:00Z' }]
+    mockApi(undefined, { ...DEAL, status: 'won', closed_at: '2026-12-11T12:00:00Z' })
+
+    const wrapper = await mountDeal()
+
+    expect(stageButtons(wrapper)[1]!.text()).toBe('1d · Proposta')
     vi.useRealTimers()
   })
 

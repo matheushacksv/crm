@@ -250,6 +250,7 @@ interface Deal extends EditableDeal {
   owner_id: number | null
   owner_name: string | null
   tags: { id: number, name: string, color: string }[]
+  closed_at: string | null
   created_at: string
 }
 
@@ -323,8 +324,11 @@ const { data: stageHistory, refresh: refreshStages } = useAsyncData(
     : [],
   { watch: [company], default: () => [] }
 )
-// Days in each stage the deal went through; computed on load, so it doesn't tick while the page is open.
-const daysIn = computed(() => stageDays(stageHistory.value))
+// Days in each stage the deal went through, frozen once it's won or lost; computed on load, so it doesn't tick.
+const daysIn = computed(() => {
+  const closedAt = data.value?.deal.closed_at
+  return stageDays(stageHistory.value, closedAt ? new Date(closedAt) : undefined)
+})
 
 
 const { data: activities, refresh: refreshActivities } = useAsyncData(
