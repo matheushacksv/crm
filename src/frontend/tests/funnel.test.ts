@@ -12,10 +12,17 @@ import PipelineEditor from '~/components/PipelineEditor.vue'
 
 enableAutoUnmount(afterEach)
 
-const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
+const { request, toastAdd, realtime } = vi.hoisted(() => ({
+  request: vi.fn(),
+  toastAdd: vi.fn(),
+  realtime: { push: (_event: { kind: string }) => {} }
+}))
 
 mockNuxtImport('useApi', () => () => ({ request }))
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
+mockNuxtImport('useRealtime', () => (onEvent: (event: { kind: string }) => void) => {
+  realtime.push = onEvent
+})
 
 const ACME = { id: 'c1', name: 'Acme', role: 'owner' as const }
 
@@ -61,7 +68,7 @@ const TAGS = [{ id: 5, name: 'Quente', color: '#ef4444' }, { id: 6, name: 'Indic
 function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn(), pipelines = [PIPELINE, OTHER_PIPELINE] } = {}) {
   request.mockImplementation((url: string, opts?: { method?: string }) => {
     if (opts?.method === 'PATCH') return patch(url, opts)
-    if (url.endsWith('/pipelines')) return page(pipelines)
+    if (url.endsWith('/pipelines')) return page(structuredClone(pipelines)) // fresh objects, like real JSON
     if (url.endsWith('/deals/summary')) return summary
     if (url.endsWith('/deals')) return page(deals)
     throw new Error(`unexpected ${url}`)
@@ -322,6 +329,86 @@ describe('funnel page', () => {
     useCookie('crm_pipeline').value = 99 as never
     wrapper = await mountBoard()
     expect(wrapper.findComponent(USelect).props('modelValue')).toBe(7)
+  })
+
+  describe('real-time events', () => {
+    const settle = async () => {
+      await new Promise(resolve => setTimeout(resolve, 350)) // past the debounce
+      await flushPromises()
+    }
+    const calls = (path: string) => request.mock.calls.filter(([url]) => url === path).length
+
+    it('refetches the board quietly on deal events, once per burst', async () => {
+      mockApi()
+      const wrapper = await mountBoard()
+      request.mockClear()
+      mockApi({ deals: [deal(1, 2)], summary: [{ stage_id: 2, count: 1, total_value: '1500.00' }] })
+
+      realtime.push({ kind: 'deal' })
+      realtime.push({ kind: 'deal' })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="stage-column"]').exists()).toBe(true) // no skeleton
+      await settle()
+
+      expect(calls('/companies/c1/deals')).toBe(1)
+      expect(calls('/companies/c1/pipelines')).toBe(0)
+      expect(cardsIn(wrapper, 1)).toEqual(['Negócio 1'])
+    })
+
+    it('refetches the pipelines (and so the board) on pipeline events and after a reconnect', async () => {
+      mockApi()
+      await mountBoard()
+
+      for (const kind of ['pipeline', 'resync']) {
+        request.mockClear()
+        realtime.push({ kind })
+        await settle()
+        expect(calls('/companies/c1/pipelines')).toBe(1)
+        expect(calls('/companies/c1/deals')).toBe(1)
+      }
+    })
+
+    it('ignores unknown events', async () => {
+      mockApi()
+      await mountBoard()
+      request.mockClear()
+
+      realtime.push({ kind: 'person' })
+      await settle()
+
+      expect(request).not.toHaveBeenCalled()
+    })
+
+    it('waits for the editor to close before refetching', async () => {
+      mockApi()
+      const wrapper = await mountBoard()
+      await wrapper.find('[data-testid="edit-pipeline"]').trigger('click')
+      request.mockClear()
+
+      realtime.push({ kind: 'deal' })
+      await settle()
+      expect(request).not.toHaveBeenCalled()
+
+      wrapper.findComponent(PipelineEditor).vm.$emit('close')
+      await flushPromises()
+      expect(calls('/companies/c1/deals')).toBe(1)
+    })
+
+    it('waits for a drag to end before refetching', async () => {
+      mockApi()
+      const wrapper = await mountBoard()
+      const card = wrapper.find('[data-testid="deal-card"]')
+      await card.trigger('dragstart')
+      request.mockClear()
+
+      realtime.push({ kind: 'deal' })
+      await settle()
+      expect(request).not.toHaveBeenCalled()
+
+      await card.trigger('dragend')
+      await flushPromises()
+      expect(calls('/companies/c1/deals')).toBe(1)
+    })
   })
 
   it('tells the user when there is no company', async () => {

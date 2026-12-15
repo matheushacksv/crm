@@ -116,4 +116,15 @@ describe('createApiClient', () => {
     await expect(client.request('/a')).rejects.toThrow('No refresh token')
     expect(onAuthFailure).toHaveBeenCalledTimes(1)
   })
+
+  it('hands out the access token, refreshing it first when only the refresh token is left', async () => {
+    const { client, tokens, refreshCalls } = setup()
+    await expect(client.accessToken()).resolves.toBe('old-access')
+    tokens.access = ''
+    await expect(client.accessToken()).resolves.toBe('new-access')
+    expect(refreshCalls()).toBe(1)
+    tokens.access = ''
+    tokens.refresh = ''
+    await expect(client.accessToken()).resolves.toBeNull()
+  })
 })

@@ -156,6 +156,7 @@ Strict hierarchy: **owner (3) > admin (2) > member (1)**.
 - API base: `runtimeConfig.public.apiBase` (env `NUXT_PUBLIC_API_BASE`, default `http://localhost:8000/api`). The backend must list the frontend origin in `CORS_ALLOWED_ORIGINS`.
 - **Always call the API through `useApi()`** (the single client provided by `plugins/api.ts`). Never create another client: refresh tokens rotate, and the single-flight refresh only works if every request shares the same client. Error text for the UI: `apiErrorMessage(error)`.
 - Auth: `useAuth()` (login, logout, user); tokens in cookies (`crm_access`, `crm_refresh`); `middleware/auth.global.ts` guards every page except `/login`. Post-login redirects go through `safeRedirect` (no open redirects).
+- Real-time: `useRealtime(onEvent)` holds the company WebSocket while the component is mounted (URL derived from `apiBase`: same host, `/ws/`; token from `useApi().accessToken()`), reconnects with backoff and sends a local `resync` event after a reconnect. Pages refetch on events; the funnel (`pages/index.vue`) debounces and waits while the editor, a drag or a move is in progress.
 - Gates (from `src/frontend`, same as the CI `frontend` job): `bun run lint`, `bun run typecheck`, `bun run test` (Vitest + `@nuxt/test-utils`), `bun run build`. Logic in `app/utils` is plain TS and unit-tested; pages get component tests (`mountSuspended`).
 - TypeScript is pinned `~6.0` until typescript-eslint supports 7.
 

@@ -69,7 +69,11 @@
           :description="apiErrorMessage(error || boardError)"
         />
 
-        <USkeleton v-else-if="status === 'pending' || boardStatus === 'pending'" class="h-64 w-full" />
+        <!-- Only on a first load or a pipeline switch: refetches of the same board stay quiet. -->
+        <USkeleton
+          v-else-if="(status === 'pending' && !pipelines.length) || (boardStatus === 'pending' && board?.pipelineId !== pipeline?.id)"
+          class="h-64 w-full"
+        />
 
         <div v-else class="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-2">
           <section
@@ -241,7 +245,7 @@ const { data: board, status: boardStatus, error: boardError } = await useAsyncDa
       api.request<Page<Deal>>(url, { query: { ...query, page_size: 100 } }),
       api.request<StageSummary[]>(`${url}/summary`, { query })
     ])
-    return { deals: deals.results, summary }
+    return { pipelineId: pipeline.value.id, deals: deals.results, summary }
   },
   { watch: [pipeline] }
 )
@@ -280,6 +284,7 @@ async function onDrop(stageId: number) {
 
   const from = deal.stage_id
   deal.stage_id = stageId // optimistic: the card moves at once
+  moving.value = true
   try {
     await api.request(`/companies/${company.value.id}/deals/${deal.id}`, {
       method: 'PATCH',
@@ -291,5 +296,33 @@ async function onDrop(stageId: number) {
     deal.stage_id = from
     toast.add({ title: 'Não foi possível mover o negócio', description: apiErrorMessage(err), color: 'error' })
   }
+  finally {
+    moving.value = false
+  }
 }
+
+// Other users' changes arrive as events: refetch quietly, but never under the editor, a drag or a move
+// being saved (a stale refetch would jump the card back); those catch up once they end.
+const moving = ref(false)
+const busy = computed(() => editing.value || dragging.value !== null || moving.value)
+const stale = { pipelines: false, board: false }
+let debounce: ReturnType<typeof setTimeout> | undefined
+
+function refreshStale() {
+  if (busy.value) return
+  // The board refetches by itself when the pipelines do (it watches the picked one).
+  if (stale.pipelines) void refreshNuxtData('funnel-pipelines')
+  else if (stale.board) void refreshNuxtData('funnel-board')
+  stale.pipelines = stale.board = false
+}
+
+useRealtime((event) => {
+  if (event.kind === 'deal') stale.board = true
+  else if (event.kind === 'pipeline' || event.kind === 'resync') stale.pipelines = true
+  else return
+  clearTimeout(debounce)
+  debounce = setTimeout(refreshStale, 300) // a burst (a pipeline save) becomes one refetch
+})
+watch(busy, refreshStale)
+onBeforeUnmount(() => clearTimeout(debounce))
 </script>

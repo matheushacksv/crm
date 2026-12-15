@@ -83,5 +83,10 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
-  return { request }
+  /** A usable access token for non-fetch clients (the WebSocket), refreshing first when the cookie expired. */
+  async function accessToken(): Promise<string | null> {
+    return options.getAccess() || (options.getRefresh() ? refreshOnce() : null)
+  }
+
+  return { request, accessToken }
 }
