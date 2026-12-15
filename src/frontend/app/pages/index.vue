@@ -1,21 +1,9 @@
 <template>
   <UDashboardPanel id="funnel">
     <template #header>
-      <UDashboardNavbar :title="pipeline?.name ?? 'Funil'">
+      <UDashboardNavbar title="Funil">
         <template #leading>
           <UDashboardSidebarCollapse />
-        </template>
-        <template #right>
-          <UTooltip v-if="canCustomize" text="Personalizar cards">
-            <UButton
-              icon="i-lucide-settings"
-              color="neutral"
-              variant="ghost"
-              aria-label="Personalizar cards"
-              data-testid="customize-cards"
-              @click="settingsOpen = true"
-            />
-          </UTooltip>
         </template>
       </UDashboardNavbar>
     </template>
@@ -28,100 +16,129 @@
         description="Você ainda não participa de nenhuma empresa."
       />
 
-      <UAlert
-        v-else-if="error || boardError"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-circle-alert"
-        :description="apiErrorMessage(error || boardError)"
-      />
-
-      <USkeleton v-else-if="status === 'pending' || boardStatus === 'pending'" class="h-64 w-full" />
-
-      <div v-else class="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-2">
-        <section
-          v-for="stage in pipeline?.stages ?? []"
-          :key="stage.id"
-          class="group flex min-h-0 min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
-          :class="overStage === stage.id ? 'ring-2 ring-primary' : ''"
-          data-testid="stage-column"
-          @dragover.prevent="overStage = stage.id"
-          @dragleave="overStage = null"
-          @drop.prevent="onDrop(stage.id)"
-        >
-          <header>
-            <h2 class="truncate text-sm font-semibold text-highlighted" :title="stage.name">
-              {{ stage.name }}
-            </h2>
-            <p class="truncate text-xs text-muted" data-testid="stage-summary">
-              {{ summaryText(stage.id) }}
-            </p>
-          </header>
-
-          <!-- Shown on hover (and on keyboard focus); always takes its space so cards don't jump. -->
-          <UButton
-            icon="i-lucide-plus"
-            color="neutral"
-            variant="soft"
-            size="xs"
-            block
-            :aria-label="`Novo negócio em ${stage.name}`"
-            class="opacity-0 transition-opacity group-hover:opacity-60 hover:opacity-100 focus-visible:opacity-100"
-            data-testid="stage-add"
-            @click="openCreate(stage.id)"
+      <template v-else>
+        <div class="flex items-center gap-1">
+          <USelect
+            :model-value="pipeline?.id"
+            :items="pipelines"
+            value-key="id"
+            label-key="name"
+            size="sm"
+            class="w-56"
+            aria-label="Funil"
+            data-testid="pipeline-picker"
+            @update:model-value="pipelineId = $event"
           />
+          <UTooltip v-if="canCustomize" text="Personalizar cards">
+            <UButton
+              icon="i-lucide-settings"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              class="ms-auto"
+              aria-label="Personalizar cards"
+              data-testid="customize-cards"
+              @click="settingsOpen = true"
+            />
+          </UTooltip>
+        </div>
 
-          <div class="scrollbar-none flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-testid="stage-cards">
-            <NuxtLink
-              v-for="deal in dealsByStage.get(stage.id) ?? []"
-              :key="deal.id"
-              :to="`/deals/${deal.id}`"
-              draggable="true"
-              class="relative block cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs hover:border-accented active:cursor-grabbing [&>p:last-of-type]:pe-8"
-              :class="dragging === deal.id ? 'opacity-50' : ''"
-              data-testid="deal-card"
-              @mouseenter="dragging === null && hoverCard?.enter(deal)"
-              @mouseleave="hoverCard?.leave()"
-              @dragstart="onDragStart($event, deal)"
-              @dragend="dragging = null"
-            >
-              <!-- Tag colors as thin bars; the names are in the hover summary. -->
-              <div
-                v-if="layout.card.includes('tags') && deal.tags.length"
-                class="mb-1.5 flex flex-wrap gap-1"
-                data-testid="deal-card-tags"
-              >
-                <span
-                  v-for="tag in deal.tags"
-                  :key="tag.id"
-                  class="h-1.5 w-6 rounded-full"
-                  :style="{ backgroundColor: tag.color }"
-                  :aria-label="`Etiqueta ${tag.name}`"
-                  role="img"
-                />
-              </div>
-              <p class="text-sm font-medium break-words text-highlighted">
-                {{ deal.name }}
+        <UAlert
+          v-if="error || boardError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          :description="apiErrorMessage(error || boardError)"
+        />
+
+        <USkeleton v-else-if="status === 'pending' || boardStatus === 'pending'" class="h-64 w-full" />
+
+        <div v-else class="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-2">
+          <section
+            v-for="stage in pipeline?.stages ?? []"
+            :key="stage.id"
+            class="group flex min-h-0 min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
+            :class="overStage === stage.id ? 'ring-2 ring-primary' : ''"
+            data-testid="stage-column"
+            @dragover.prevent="overStage = stage.id"
+            @dragleave="overStage = null"
+            @drop.prevent="onDrop(stage.id)"
+          >
+            <header>
+              <h2 class="truncate text-sm font-semibold text-highlighted" :title="stage.name">
+                {{ stage.name }}
+              </h2>
+              <p class="truncate text-xs text-muted" data-testid="stage-summary">
+                {{ summaryText(stage.id) }}
               </p>
-              <template v-for="field in layout.card" :key="field">
-                <p v-if="field === 'contact' && dealContact(deal)" class="truncate text-xs text-muted">
-                  {{ dealContact(deal) }}
+            </header>
+
+            <!-- Shown on hover (and on keyboard focus); always takes its space so cards don't jump. -->
+            <UButton
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="soft"
+              size="xs"
+              block
+              :aria-label="`Novo negócio em ${stage.name}`"
+              class="opacity-0 transition-opacity group-hover:opacity-60 hover:opacity-100 focus-visible:opacity-100"
+              data-testid="stage-add"
+              @click="openCreate(stage.id)"
+            />
+
+            <div class="scrollbar-none flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-testid="stage-cards">
+              <NuxtLink
+                v-for="deal in dealsByStage.get(stage.id) ?? []"
+                :key="deal.id"
+                :to="`/deals/${deal.id}`"
+                draggable="true"
+                class="relative block cursor-grab rounded-md border border-default bg-default p-2.5 shadow-xs hover:border-accented active:cursor-grabbing [&>p:last-of-type]:pe-8"
+                :class="dragging === deal.id ? 'opacity-50' : ''"
+                data-testid="deal-card"
+                @mouseenter="dragging === null && hoverCard?.enter(deal)"
+                @mouseleave="hoverCard?.leave()"
+                @dragstart="onDragStart($event, deal)"
+                @dragend="dragging = null"
+              >
+                <!-- Tag colors as thin bars; the names are in the hover summary. -->
+                <div
+                  v-if="layout.card.includes('tags') && deal.tags.length"
+                  class="mb-1.5 flex flex-wrap gap-1"
+                  data-testid="deal-card-tags"
+                >
+                  <span
+                    v-for="tag in deal.tags"
+                    :key="tag.id"
+                    class="h-1.5 w-6 rounded-full"
+                    :style="{ backgroundColor: tag.color }"
+                    :aria-label="`Etiqueta ${tag.name}`"
+                    role="img"
+                  />
+                </div>
+                <p class="text-sm font-medium break-words text-highlighted">
+                  {{ deal.name }}
                 </p>
-                <p v-else-if="field === 'owner' && deal.owner_name" class="mt-1 flex items-center gap-1 text-xs text-muted">
-                  <UIcon name="i-lucide-user" class="shrink-0" />
-                  <span class="truncate">{{ deal.owner_name }}</span>
-                </p>
-                <p v-else-if="field === 'value'" class="mt-1 text-xs font-medium text-default">
-                  {{ formatMoney(deal.value) }}
-                </p>
-              </template>
-              <div class="absolute end-1.5 bottom-1.5">
-                <DealActivityIcon :deal="deal" @open="hoverCard?.close()" />
-              </div>
-            </NuxtLink>
-          </div>
-        </section>
-      </div>
+                <template v-for="field in layout.card" :key="field">
+                  <p v-if="field === 'contact' && dealContact(deal)" class="truncate text-xs text-muted">
+                    {{ dealContact(deal) }}
+                  </p>
+                  <p v-else-if="field === 'owner' && deal.owner_name" class="mt-1 flex items-center gap-1 text-xs text-muted">
+                    <UIcon name="i-lucide-user" class="shrink-0" />
+                    <span class="truncate">{{ deal.owner_name }}</span>
+                  </p>
+                  <p v-else-if="field === 'value'" class="mt-1 text-xs font-medium text-default">
+                    {{ formatMoney(deal.value) }}
+                  </p>
+                </template>
+                <div class="absolute end-1.5 bottom-1.5">
+                  <DealActivityIcon :deal="deal" @open="hoverCard?.close()" />
+                </div>
+              </NuxtLink>
+            </div>
+          </section>
+        </div>
+
+      </template>
 
       <DealCreateModal
         v-if="pipeline && createStage !== null"
@@ -176,16 +193,19 @@ const canCustomize = computed(() => company.value?.role === 'owner' || company.v
 const settingsOpen = ref(false)
 const hoverCard = useTemplateRef('hoverCard')
 
-// shortcut: shows the first pipeline only; add a pipeline picker when companies use several.
-const { data: pipeline, status, error } = await useAsyncData(
-  'funnel-pipeline',
+const { data: pipelines, status, error } = await useAsyncData(
+  'funnel-pipelines',
   async () => {
-    if (!company.value) return null
-    const page = await api.request<Page<Pipeline>>(`/companies/${company.value.id}/pipelines`)
-    return page.results[0] ?? null
+    if (!company.value) return []
+    const page = await api.request<Page<Pipeline>>(`/companies/${company.value.id}/pipelines`, { query: { page_size: 100 } })
+    return page.results
   },
-  { watch: [company] }
+  { watch: [company], default: () => [] }
 )
+
+// The picked pipeline sticks across visits; an unknown id (another company, deleted) falls back to the first.
+const pipelineId = useCookie<number | null>('crm_pipeline', { default: () => null })
+const pipeline = computed(() => pipelines.value.find(p => p.id === pipelineId.value) ?? pipelines.value[0] ?? null)
 
 // shortcut: loads the 100 newest open deals; columns need paging past that.
 // The summary counts every deal, so the column header stays right.
