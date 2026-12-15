@@ -8,6 +8,13 @@ from app.pipelines.models import Pipeline
 
 pytestmark = pytest.mark.django_db
 
+
+@pytest.fixture
+def spare(team):
+    """A second pipeline, so tests can delete `pipeline` (the last one can't go)."""
+    return services.create_pipeline(actor=team["owner"], name="Spare", stages=["A"])
+
+
 JSON = "application/json"
 MANAGERS = ["owner", "admin"]
 
@@ -82,9 +89,9 @@ class TestList:
     def test_does_not_leak_other_tenants(self, as_, company, other_pipeline):
         assert as_("owner").get(list_url(company)).json()["count"] == 0
 
-    def test_deleted_are_hidden(self, as_, company, pipeline):
+    def test_deleted_are_hidden(self, as_, company, pipeline, spare):
         as_("owner").delete(detail_url(company, pipeline))
-        assert as_("owner").get(list_url(company)).json()["count"] == 0
+        assert as_("owner").get(list_url(company)).json()["count"] == 1
 
     def test_pagination(self, as_, team, company):
         for i in range(3):
@@ -128,7 +135,7 @@ class TestCreate:
         return {"name": "  Support ", "stages": [" Open", "Closed "], **extra}
 
     @pytest.mark.parametrize("role", MANAGERS)
-    def test_allowed(self, as_, company, role):
+    def test_allowed(self, as_, company, role, spare):
         response = as_(role).post(list_url(company), self.payload(), content_type=JSON)
         assert response.status_code == 201
         body = response.json()
@@ -229,7 +236,7 @@ class TestUpdate:
 
 class TestDelete:
     @pytest.mark.parametrize("role", MANAGERS)
-    def test_allowed(self, as_, company, pipeline, role):
+    def test_allowed(self, as_, company, pipeline, role, spare):
         response = as_(role).delete(detail_url(company, pipeline))
         assert response.status_code == 204
         assert as_("owner").get(detail_url(company, pipeline)).status_code == 404
@@ -243,3 +250,33 @@ class TestDelete:
         assert as_("owner").delete(detail_url(company, secret)).status_code == 404
         assert stranger.delete(detail_url(globex, secret)).status_code == 404
         assert Pipeline.objects.filter(pk=secret.pk).exists()
+
+
+class TestDuplicate:
+    def url(self, company, pipeline) -> str:
+        return f"{detail_url(company, pipeline)}/duplicate"
+
+    def test_needs_a_token(self, client, company, pipeline):
+        assert client.post(self.url(company, pipeline)).status_code == 401
+
+    @pytest.mark.parametrize("role", MANAGERS)
+    def test_allowed(self, as_, company, pipeline, role):
+        response = as_(role).post(self.url(company, pipeline))
+        assert response.status_code == 201
+        body = response.json()
+        assert body["name"] == "Sales (cópia)"
+        assert [s["name"] for s in body["stages"]] == ["Lead", "Qualified", "Won"]
+        assert body["id"] != pipeline.pk
+
+    def test_member_is_forbidden(self, as_, company, pipeline):
+        assert as_("member").post(self.url(company, pipeline)).status_code == 403
+
+    def test_non_member_and_unknown_are_404(self, stranger, as_, company, pipeline):
+        assert stranger.post(self.url(company, pipeline)).status_code == 404
+        assert as_("owner").post(f"{list_url(company)}/999999/duplicate").status_code == 404
+
+
+def test_deleting_the_only_pipeline_is_409(as_, company, pipeline):
+    response = as_("owner").delete(detail_url(company, pipeline))
+    assert response.status_code == 409
+    assert response.json() == {"detail": "A company must have at least one pipeline."}

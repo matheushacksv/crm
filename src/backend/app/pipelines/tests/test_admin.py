@@ -11,6 +11,12 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
+def spare(team):
+    """A second pipeline, so tests can delete `pipeline` (the last one can't go)."""
+    return services.create_pipeline(actor=team["owner"], name="Spare", stages=["A"])
+
+
+@pytest.fixture
 def pipeline(team) -> Pipeline:
     return services.create_pipeline(actor=team["owner"], name="Sales", stages=["Lead", "Won"])
 
@@ -75,11 +81,11 @@ def test_deleted_filter(admin_client, team, pipeline):
         assert list(response.context["cl"].result_list) == expected
 
 
-def test_deleted_rows_are_visible_and_editable(admin_client, team, pipeline):
+def test_deleted_rows_are_visible_and_editable(admin_client, team, pipeline, spare):
     services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
     assert admin_client.get(url("pipeline_change", pipeline.pk)).status_code == 200
     response = admin_client.get(url("stage_changelist"))
-    assert len(response.context["cl"].result_list) == 2
+    assert len(response.context["cl"].result_list) == 3
 
 
 def test_hard_delete_is_disabled(admin_client, pipeline):
@@ -90,17 +96,17 @@ def test_hard_delete_is_disabled(admin_client, pipeline):
     assert "delete_selected" not in dict(response.context["action_form"].fields["action"].choices)
 
 
-def test_soft_delete_and_restore_pipeline(admin_client, pipeline):
+def test_soft_delete_and_restore_pipeline(admin_client, pipeline, spare):
     action(admin_client, "pipeline", "soft_delete_selected", [pipeline])
-    assert not Pipeline.objects.exists()
-    assert not Stage.objects.exists()
-    assert Stage.all_objects.count() == 2
+    assert list(Pipeline.objects.all()) == [spare]
+    assert list(Stage.objects.all()) == list(spare.stages.all())
+    assert Stage.all_objects.count() == 3
     action(admin_client, "pipeline", "restore_selected", [pipeline])
-    assert Pipeline.objects.count() == 1
-    assert Stage.objects.count() == 2
+    assert Pipeline.objects.count() == 2
+    assert Stage.objects.count() == 3
 
 
-def test_restore_name_clash_is_reported(admin_client, team, pipeline):
+def test_restore_name_clash_is_reported(admin_client, team, pipeline, spare):
     services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
     services.create_pipeline(actor=team["owner"], name="Sales", stages=["S"])
     response = action(admin_client, "pipeline", "restore_selected", [pipeline])
@@ -115,7 +121,7 @@ def test_soft_delete_last_stage_reports_error(admin_client, team):
     assert Stage.objects.count() == 1
 
 
-def test_restore_stage_of_deleted_pipeline_reports_error(admin_client, team, pipeline):
+def test_restore_stage_of_deleted_pipeline_reports_error(admin_client, team, pipeline, spare):
     stage = pipeline.stages.first()
     services.soft_delete_pipeline(pipeline)
     response = action(admin_client, "stage", "restore_selected", [stage])
@@ -188,7 +194,7 @@ def test_duplicate_name_is_rejected_by_form(admin_client, pipeline):
     assert Pipeline.objects.count() == 1
 
 
-def test_soft_delete_stage_with_deals_reports_error(admin_client, team, pipeline):
+def test_soft_delete_stage_with_deals_reports_error(admin_client, team, pipeline, spare):
     from app.deals import services as deal_services
     from app.people import services as people_services
 
@@ -206,3 +212,9 @@ def test_soft_delete_stage_with_deals_reports_error(admin_client, team, pipeline
     response = action(admin_client, "pipeline", "soft_delete_selected", [pipeline])
     assert "pipeline has deals" in response.content.decode()
     assert Stage.objects.filter(pk=stage.pk).exists()
+
+
+def test_soft_delete_last_pipeline_reports_error(admin_client, pipeline):
+    response = action(admin_client, "pipeline", "soft_delete_selected", [pipeline])
+    assert "at least one pipeline" in response.content.decode()
+    assert Pipeline.objects.filter(pk=pipeline.pk).exists()

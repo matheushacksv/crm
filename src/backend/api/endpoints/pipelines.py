@@ -63,6 +63,16 @@ class PipelineController(BaseController):
         services.update_pipeline(actor=actor, pipeline_id=pipeline_id, name=payload.name)
         return services.get_pipeline(actor, pipeline_id)
 
+    @route.post(
+        "/{company_id}/pipelines/{pipeline_id}/duplicate",
+        response={201: PipelineOut},
+        url_name="pipeline-duplicate",
+    )
+    def duplicate_pipeline(self, company_id: UUID, pipeline_id: int):
+        actor = companies.get_membership(self.current_user, company_id)
+        pipeline = services.duplicate_pipeline(actor=actor, pipeline_id=pipeline_id)
+        return Status(201, services.get_pipeline(actor, pipeline.pk))
+
     @route.delete(
         "/{company_id}/pipelines/{pipeline_id}", response={204: None}, url_name="pipeline-delete"
     )
@@ -133,7 +143,14 @@ class PipelineController(BaseController):
         response={204: None},
         url_name="stage-delete",
     )
-    def delete_stage(self, company_id: UUID, pipeline_id: int, stage_id: int):
+    def delete_stage(
+        self, company_id: UUID, pipeline_id: int, stage_id: int, move_to_stage_id: int | None = None
+    ):
         actor = companies.get_membership(self.current_user, company_id)
-        services.delete_stage(actor=actor, pipeline_id=pipeline_id, stage_id=stage_id)
+        services.delete_stage(
+            actor=actor,
+            pipeline_id=pipeline_id,
+            stage_id=stage_id,
+            move_to_stage_id=move_to_stage_id,
+        )
         return Status(204, None)

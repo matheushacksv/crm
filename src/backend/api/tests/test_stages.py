@@ -6,6 +6,13 @@ from app.pipelines.models import Stage
 
 pytestmark = pytest.mark.django_db
 
+
+@pytest.fixture
+def spare(team):
+    """A second pipeline, so tests can delete `pipeline` (the last one can't go)."""
+    return services.create_pipeline(actor=team["owner"], name="Spare", stages=["A"])
+
+
 JSON = "application/json"
 MANAGERS = ["owner", "admin"]
 
@@ -340,7 +347,56 @@ class TestDeleteGuardedByDeals:
         assert response.status_code == 409
         assert response.json() == {"detail": "This stage has deals. Move or delete them first."}
 
-    def test_pipeline_with_deals_is_409(self, as_, company, pipeline, deal_in_first_stage):
+    def test_pipeline_with_deals_is_409(self, as_, company, pipeline, deal_in_first_stage, spare):
         response = as_("owner").delete(f"/api/companies/{company.pk}/pipelines/{pipeline.pk}")
         assert response.status_code == 409
         assert response.json() == {"detail": "This pipeline has deals. Move or delete them first."}
+
+
+class TestDeleteMovingDeals:
+    @pytest.fixture
+    def deal(self, team, pipeline, stages):
+        from app.deals import services as deal_services
+        from app.people import services as people_services
+
+        person = people_services.create_person(actor=team["owner"], name="Ann")
+        return deal_services.create_deal(
+            actor=team["owner"],
+            name="Big deal",
+            pipeline_id=pipeline.pk,
+            stage_id=stages[0].pk,
+            person_id=person.pk,
+        )
+
+    def delete(self, client, company, pipeline, stage, target):
+        return client.delete(f"{stage_url(company, pipeline, stage)}?move_to_stage_id={target}")
+
+    @pytest.mark.parametrize("role", MANAGERS)
+    def test_moves_deals_and_records_history(self, as_, company, pipeline, stages, deal, role):
+        response = self.delete(as_(role), company, pipeline, stages[0], stages[1].pk)
+        assert response.status_code == 204
+        deal.refresh_from_db()
+        assert deal.stage_id == stages[1].pk
+        history = as_("owner").get(f"/api/companies/{company.pk}/deals/{deal.pk}/stage-history")
+        assert [e["stage_id"] for e in history.json()] == [stages[0].pk, stages[1].pk]
+
+    def test_member_is_forbidden(self, as_, company, pipeline, stages, deal):
+        assert (
+            self.delete(as_("member"), company, pipeline, stages[0], stages[1].pk).status_code
+            == 403
+        )
+
+    def test_same_stage_is_422(self, as_, company, pipeline, stages, deal):
+        response = self.delete(as_("owner"), company, pipeline, stages[0], stages[0].pk)
+        assert response.status_code == 422
+
+    def test_other_pipeline_and_other_tenant_targets_are_404(
+        self, as_, company, pipeline, stages, deal, other_pipeline, foreign
+    ):
+        owner = as_("owner")
+        target = other_pipeline.stages.first().pk
+        assert self.delete(owner, company, pipeline, stages[0], target).status_code == 404
+        assert self.delete(owner, company, pipeline, stages[0], foreign[2].pk).status_code == 404
+
+    def test_without_target_still_409(self, as_, company, pipeline, stages, deal):
+        assert as_("owner").delete(stage_url(company, pipeline, stages[0])).status_code == 409

@@ -7,6 +7,7 @@ can write. All reads go through `for_tenant` / `get_for_tenant`.
 from collections.abc import Sequence
 from typing import Any
 
+import pghistory
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
@@ -19,8 +20,10 @@ from app.pipelines.models import Pipeline, Stage
 
 DUPLICATE_NAME = "A pipeline with this name already exists."
 LAST_STAGE = "A pipeline must have at least one stage."
+LAST_PIPELINE = "A company must have at least one pipeline."
 PIPELINE_HAS_DEALS = "This pipeline has deals. Move or delete them first."
 STAGE_HAS_DEALS = "This stage has deals. Move or delete them first."
+MOVE_TARGET_SAME = "Choose a different stage to move the deals to."
 STAGE_FIELDS = frozenset({"name", "probability", "rotting_days"})
 
 # Seeded into every new company so the funnel works out of the box.
@@ -151,6 +154,33 @@ def create_default_pipeline(company: Company) -> Pipeline:
     return pipeline
 
 
+@transaction.atomic
+def duplicate_pipeline(*, actor: Membership, pipeline_id: int) -> Pipeline:
+    """Copy a pipeline's alive stages (no deals) under a free "(cópia)" name."""
+    _require_manager(actor)
+    source = _find_pipeline(actor, pipeline_id)
+    name, copy = None, 1
+    while name is None or _name_taken(actor, name):
+        suffix = " (cópia)" if copy == 1 else f" (cópia {copy})"
+        name = source.name[: 100 - len(suffix)].rstrip() + suffix
+        copy += 1
+    try:
+        with transaction.atomic():
+            pipeline = Pipeline.objects.create(company=actor.company, name=name)
+    except IntegrityError:  # lost a race for the same name
+        raise Conflict(DUPLICATE_NAME) from None
+    for stage in _alive_stages(actor, source):
+        Stage.objects.create(
+            company=actor.company,
+            pipeline=pipeline,
+            name=stage.name,
+            probability=stage.probability,
+            rotting_days=stage.rotting_days,
+            position=stage.position,
+        )
+    return pipeline
+
+
 def update_pipeline(*, actor: Membership, pipeline_id: int, name: str) -> Pipeline:
     _require_manager(actor)
     name = _clean_name(name, what="pipeline")
@@ -176,6 +206,8 @@ def soft_delete_pipeline(pipeline: Pipeline) -> None:
     """Staff-level (no actor): used by the API and the admin. The pipeline and its
     alive stages share one timestamp so a restore knows which stages went with it.
     Refused while the pipeline has deals (any status; deleted deals don't count)."""
+    if not Pipeline.objects.for_company(pipeline.company_id).exclude(pk=pipeline.pk).exists():
+        raise Conflict(LAST_PIPELINE)
     if Deal.objects.filter(pipeline_id=pipeline.pk).exists():
         raise Conflict(PIPELINE_HAS_DEALS)
     now = timezone.now()
@@ -269,9 +301,24 @@ def update_stage(*, actor: Membership, pipeline_id: int, stage_id: int, **fields
     return stage
 
 
-def delete_stage(*, actor: Membership, pipeline_id: int, stage_id: int) -> None:
+@transaction.atomic
+def delete_stage(
+    *, actor: Membership, pipeline_id: int, stage_id: int, move_to_stage_id: int | None = None
+) -> None:
+    """Soft delete a stage; with `move_to_stage_id`, its deals (any status, deleted
+    included) are moved there first."""
     _require_manager(actor)
-    soft_delete_stage(get_stage(actor, pipeline_id, stage_id))
+    stage = get_stage(actor, pipeline_id, stage_id)
+    if move_to_stage_id is not None:
+        target = get_stage(actor, pipeline_id, move_to_stage_id)
+        if target.pk == stage.pk:
+            raise InvalidData(MOVE_TARGET_SAME)
+        now = timezone.now()
+        with pghistory.context(user=actor.user_id):
+            Deal.all_objects.filter(stage_id=stage.pk).update(
+                stage=target, stage_changed_at=now, updated_at=now
+            )
+    soft_delete_stage(stage)
 
 
 @transaction.atomic
