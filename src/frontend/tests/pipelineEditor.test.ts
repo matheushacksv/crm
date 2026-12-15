@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UApp, USelect } from '#components'
-import PipelineEditModal from '~/components/PipelineEditModal.vue'
+import PipelineEditor from '~/components/PipelineEditor.vue'
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
@@ -32,19 +32,16 @@ function mockApi(deals = 0) {
   })
 }
 
-async function mountModal(canDelete = true) {
-  const events: Record<string, unknown[][]> = { 'saved': [], 'duplicated': [], 'deleted': [], 'update:open': [] }
-  const open = ref(false)
-  const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(PipelineEditModal, {
-    'open': open.value,
-    'pipeline': PIPELINE,
+async function mountEditor(canDelete = true) {
+  const events: Record<string, unknown[][]> = { close: [], saved: [], duplicated: [], deleted: [] }
+  const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(PipelineEditor, {
+    pipeline: PIPELINE,
     canDelete,
-    'onSaved': (...args: unknown[]) => events.saved!.push(args),
-    'onDuplicated': (...args: unknown[]) => events.duplicated!.push(args),
-    'onDeleted': (...args: unknown[]) => events.deleted!.push(args),
-    'onUpdate:open': (...args: unknown[]) => events['update:open']!.push(args)
+    onClose: (...args: unknown[]) => events.close!.push(args),
+    onSaved: (...args: unknown[]) => events.saved!.push(args),
+    onDuplicated: (...args: unknown[]) => events.duplicated!.push(args),
+    onDeleted: (...args: unknown[]) => events.deleted!.push(args)
   }))), { attachTo: document.body })
-  open.value = true
   await flushPromises()
   return { wrapper, events }
 }
@@ -65,7 +62,7 @@ async function click(button: HTMLButtonElement) {
 
 const writes = () => request.mock.calls.filter(([, opts]) => opts?.method)
 
-describe('pipeline edit modal', () => {
+describe('pipeline editor', () => {
   beforeEach(() => {
     request.mockReset()
     toastAdd.mockReset()
@@ -78,7 +75,7 @@ describe('pipeline edit modal', () => {
 
   it('starts from the saved pipeline and saves nothing when nothing changed', async () => {
     mockApi()
-    const { events } = await mountModal()
+    const { events } = await mountEditor()
 
     expect(one('pipeline-name').value).toBe('Vendas')
     expect(all('stage-name').map(i => i.value)).toEqual(['Qualificação', 'Proposta', 'Negociação'])
@@ -87,13 +84,13 @@ describe('pipeline edit modal', () => {
     await click(one('pipeline-save'))
 
     expect(writes()).toEqual([])
-    expect(events['update:open']).toEqual([[false]])
+    expect(events.close).toHaveLength(1)
     expect(events.saved).toHaveLength(1)
   })
 
   it('renames, sets the stagnation days and adds a stage', async () => {
     mockApi()
-    await mountModal()
+    await mountEditor()
 
     await type(one('pipeline-name'), ' Vendas B2B ')
     await type(all('stage-name')[0]!, 'Lead')
@@ -115,7 +112,7 @@ describe('pipeline edit modal', () => {
 
   it('reorders the stages by dragging one onto another', async () => {
     mockApi()
-    await mountModal()
+    await mountEditor()
     const rows = () => all('stage-row')
 
     all('stage-drag')[2]!.dispatchEvent(new Event('dragstart'))
@@ -137,24 +134,24 @@ describe('pipeline edit modal', () => {
     expect(writes()).toEqual([[`${URL}/stages/order`, { method: 'PUT', body: { stage_ids: [1, 3, 2] } }]])
   })
 
-  it('moves a stage with the arrow keys', async () => {
+  it('moves a stage with the left and right arrow keys', async () => {
     mockApi()
-    await mountModal()
+    await mountEditor()
 
-    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
-    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
     await flushPromises()
     expect(all('stage-name').map(i => i.value)).toEqual(['Qualificação', 'Proposta', 'Negociação'])
 
-    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
-    all('stage-drag')[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    all('stage-drag')[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
     await flushPromises()
     expect(all('stage-name').map(i => i.value)).toEqual(['Proposta', 'Qualificação', 'Negociação'])
   })
 
-  it('inserts a stage between two others from the + under a stage', async () => {
+  it('inserts a stage between two others from the + beside a column', async () => {
     mockApi()
-    await mountModal()
+    await mountEditor()
 
     await click(all('stage-insert')[0]!)
     await type(all('stage-name')[1]!, 'Contato')
@@ -168,7 +165,7 @@ describe('pipeline edit modal', () => {
 
   it('deletes a stage without deals', async () => {
     mockApi(0)
-    await mountModal()
+    await mountEditor()
 
     await click(all('stage-delete')[1]!)
 
@@ -180,7 +177,7 @@ describe('pipeline edit modal', () => {
 
   it('asks where the deals of a deleted stage go, and can undo', async () => {
     mockApi(3)
-    const { wrapper } = await mountModal()
+    const { wrapper } = await mountEditor()
 
     await click(all('stage-delete')[0]!)
 
@@ -196,7 +193,7 @@ describe('pipeline edit modal', () => {
 
   it('undoes a stage deletion', async () => {
     mockApi(1)
-    await mountModal()
+    await mountEditor()
 
     await click(all('stage-delete')[0]!)
     expect(one('stage-move').textContent).toContain('Mover o 1 negócio para')
@@ -208,7 +205,7 @@ describe('pipeline edit modal', () => {
 
   it('drops a new stage without asking and keeps the last stage', async () => {
     mockApi()
-    await mountModal()
+    await mountEditor()
 
     await click(one('stage-new'))
     await click(all('stage-delete')[3]!)
@@ -222,7 +219,7 @@ describe('pipeline edit modal', () => {
 
   it('refuses blank names and bad stagnation days', async () => {
     mockApi()
-    await mountModal()
+    await mountEditor()
 
     await type(all('stage-name')[0]!, '  ')
     await click(one('pipeline-save'))
@@ -242,20 +239,31 @@ describe('pipeline edit modal', () => {
 
   it('warns when saving fails and still has the page reload the pipeline', async () => {
     mockApi()
-    const { events } = await mountModal()
+    const { events } = await mountEditor()
     request.mockRejectedValueOnce(new Error('boom'))
 
     await type(one('pipeline-name'), 'Outro')
     await click(one('pipeline-save'))
 
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível salvar o funil', color: 'error' }))
-    expect(events['update:open']).toEqual([])
+    expect(events.close).toEqual([])
     expect(events.saved).toHaveLength(1)
+  })
+
+  it('closes on cancel without saving', async () => {
+    mockApi()
+    const { events } = await mountEditor()
+
+    await type(one('pipeline-name'), 'Outro')
+    await click(one('pipeline-cancel'))
+
+    expect(events.close).toHaveLength(1)
+    expect(request).not.toHaveBeenCalled()
   })
 
   it('duplicates the pipeline', async () => {
     mockApi()
-    const { events } = await mountModal()
+    const { events } = await mountEditor()
 
     await click(one('pipeline-duplicate'))
 
@@ -265,7 +273,7 @@ describe('pipeline edit modal', () => {
 
   it('deletes an empty pipeline after a confirmation', async () => {
     mockApi(0)
-    const { events } = await mountModal()
+    const { events } = await mountEditor()
 
     await click(one('pipeline-delete'))
     expect(one('pipeline-delete').textContent).toContain('Confirmar exclusão')
@@ -280,7 +288,7 @@ describe('pipeline edit modal', () => {
 
   it('refuses to delete a pipeline with deals, or the only one', async () => {
     mockApi(2)
-    await mountModal()
+    await mountEditor()
 
     await click(one('pipeline-delete'))
     await click(one('pipeline-delete'))
@@ -289,7 +297,7 @@ describe('pipeline edit modal', () => {
     expect(writes()).toEqual([])
 
     document.body.innerHTML = ''
-    await mountModal(false)
+    await mountEditor(false)
     expect(one('pipeline-delete').disabled).toBe(true)
   })
 })

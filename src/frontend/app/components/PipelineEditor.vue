@@ -1,140 +1,146 @@
-<!-- Edits a pipeline: its name and stages (name, days until a deal stagnates), plus duplicate and delete. -->
+<!-- The funnel board in edit mode: the stages as columns with their name and stagnation days, no deals. -->
 <template>
-  <UModal v-model:open="open" title="Editar funil" :ui="{ content: 'sm:max-w-xl' }">
-    <template #body>
-      <div class="space-y-4">
-        <UFormField label="Nome do funil" name="name">
-          <UInput v-model="name" :maxlength="100" class="w-full" data-testid="pipeline-name" />
-        </UFormField>
+  <div class="flex min-h-0 flex-1 flex-col gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <UInput
+        v-model="name"
+        :maxlength="100"
+        size="sm"
+        class="w-56"
+        aria-label="Nome do funil"
+        data-testid="pipeline-name"
+      />
+      <UButton
+        label="Duplicar"
+        icon="i-lucide-copy"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        :loading="busy === 'duplicate'"
+        :disabled="busy !== null"
+        data-testid="pipeline-duplicate"
+        @click="duplicate"
+      />
+      <UTooltip :text="canDelete ? undefined : 'A empresa precisa de pelo menos um funil.'">
+        <UButton
+          :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir funil'"
+          icon="i-lucide-trash-2"
+          color="error"
+          :variant="confirmDelete ? 'solid' : 'ghost'"
+          size="sm"
+          :loading="busy === 'delete'"
+          :disabled="!canDelete || busy !== null"
+          data-testid="pipeline-delete"
+          @click="remove"
+        />
+      </UTooltip>
+      <div class="ms-auto flex gap-2">
+        <UButton label="Cancelar" color="neutral" variant="ghost" size="sm" data-testid="pipeline-cancel" @click="emit('close')" />
+        <UButton
+          label="Salvar"
+          size="sm"
+          :loading="busy === 'save'"
+          :disabled="busy !== null"
+          data-testid="pipeline-save"
+          @click="save"
+        />
+      </div>
+    </div>
 
-        <div>
-          <div class="mb-1 grid grid-cols-[1.5rem_1fr_9rem_2rem] gap-2 text-xs font-medium text-muted">
-            <span />
-            <span>Etapa</span>
-            <span>Estagnação (dias)</span>
-          </div>
-          <ul class="space-y-2">
-            <li
-              v-for="row in shownRows"
-              :key="row.key"
-              class="group relative"
-              :class="dragKey === row.key ? 'opacity-50' : ''"
-              data-testid="stage-row"
-              @dragover.prevent
-              @drop.prevent="dropOn(row)"
+    <p v-if="errorMessage" class="text-sm text-error" data-testid="pipeline-error">
+      {{ errorMessage }}
+    </p>
+
+    <div class="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-2">
+      <section
+        v-for="row in shownRows"
+        :key="row.key"
+        class="group relative flex min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2"
+        :class="dragKey === row.key ? 'opacity-50' : ''"
+        data-testid="stage-row"
+        @dragover.prevent
+        @drop.prevent="dropOn(row)"
+      >
+        <div v-if="row.deleted" class="flex flex-col gap-2 text-sm" data-testid="stage-move">
+          <span class="truncate text-muted line-through">{{ row.name }}</span>
+          <span>Mover {{ row.dealCount === 1 ? 'o 1 negócio' : `os ${row.dealCount} negócios` }} para</span>
+          <USelect v-model="row.moveTo" :items="moveTargets(row)" size="sm" class="w-full" data-testid="stage-move-to" />
+          <UButton label="Desfazer" variant="link" size="sm" class="self-start px-0" @click="row.deleted = false" />
+        </div>
+        <template v-else>
+          <div class="flex items-center gap-1">
+            <!-- Drag the column to reorder; the left and right arrow keys do the same. -->
+            <button
+              type="button"
+              draggable="true"
+              class="flex shrink-0 cursor-grab items-center text-muted hover:text-default active:cursor-grabbing"
+              :aria-label="`Mover etapa ${row.name} (setas para os lados)`"
+              data-testid="stage-drag"
+              @dragstart="onDragStart($event, row)"
+              @dragend="dragKey = null"
+              @keydown.left.prevent="shift(row, -1)"
+              @keydown.right.prevent="shift(row, 1)"
             >
-              <div
-                v-if="row.deleted"
-                class="flex flex-wrap items-center gap-2 rounded-md bg-elevated p-2 text-sm"
-                data-testid="stage-move"
-              >
-                <span class="text-muted line-through">{{ row.name }}</span>
-                <span>Mover {{ row.dealCount === 1 ? 'o 1 negócio' : `os ${row.dealCount} negócios` }} para</span>
-                <USelect v-model="row.moveTo" :items="moveTargets(row)" size="sm" class="w-44" data-testid="stage-move-to" />
-                <UButton label="Desfazer" variant="link" size="sm" @click="row.deleted = false" />
-              </div>
-              <div v-else class="grid grid-cols-[1.5rem_1fr_9rem_2rem] items-center gap-2">
-                <!-- Drag to reorder; the arrow keys do the same from the keyboard. -->
-                <button
-                  type="button"
-                  draggable="true"
-                  class="flex cursor-grab items-center justify-center text-muted hover:text-default active:cursor-grabbing"
-                  :aria-label="`Mover etapa ${row.name} (setas para cima e para baixo)`"
-                  data-testid="stage-drag"
-                  @dragstart="onDragStart($event, row)"
-                  @dragend="dragKey = null"
-                  @keydown.up.prevent="shift(row, -1)"
-                  @keydown.down.prevent="shift(row, 1)"
-                >
-                  <UIcon name="i-lucide-grip-vertical" class="size-4" />
-                </button>
-                <UInput v-model="row.name" :maxlength="100" aria-label="Nome da etapa" data-testid="stage-name" />
-                <UInput
-                  v-model="row.rotting"
-                  type="number"
-                  min="1"
-                  placeholder="Nunca"
-                  aria-label="Dias até estagnar"
-                  data-testid="stage-rotting"
-                />
-                <UButton
-                  icon="i-lucide-trash-2"
-                  color="neutral"
-                  variant="ghost"
-                  :disabled="aliveRows.length === 1"
-                  :aria-label="`Excluir etapa ${row.name}`"
-                  data-testid="stage-delete"
-                  @click="removeStage(row)"
-                />
-              </div>
-              <!-- Shown while hovering the stage: adds a new one right below it. -->
-              <UButton
-                icon="i-lucide-plus"
-                color="neutral"
-                variant="soft"
-                size="xs"
-                :aria-label="`Adicionar etapa depois de ${row.name}`"
-                class="absolute -bottom-1 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 rounded-full p-0.5 opacity-0 transition-opacity group-hover:opacity-60 hover:opacity-100 focus-visible:opacity-100"
-                data-testid="stage-insert"
-                @click="addStage(row)"
-              />
-            </li>
-          </ul>
+              <UIcon name="i-lucide-grip-vertical" class="size-4" />
+            </button>
+            <UInput
+              v-model="row.name"
+              :maxlength="100"
+              size="sm"
+              class="min-w-0 flex-1"
+              placeholder="Nome da etapa"
+              aria-label="Nome da etapa"
+              data-testid="stage-name"
+            />
+          </div>
+          <UFormField label="Estagnação (dias)" size="xs">
+            <UInput
+              v-model="row.rotting"
+              type="number"
+              min="1"
+              size="sm"
+              class="w-full"
+              placeholder="Nunca"
+              aria-label="Dias até estagnar"
+              data-testid="stage-rotting"
+            />
+          </UFormField>
           <UButton
-            label="Adicionar etapa"
-            icon="i-lucide-plus"
+            icon="i-lucide-trash-2"
+            label="Excluir"
             color="neutral"
             variant="ghost"
-            size="sm"
-            class="mt-2"
-            data-testid="stage-new"
-            @click="addStage()"
+            size="xs"
+            class="self-start"
+            :disabled="aliveRows.length === 1"
+            :aria-label="`Excluir etapa ${row.name}`"
+            data-testid="stage-delete"
+            @click="removeStage(row)"
           />
-        </div>
-
-        <p v-if="errorMessage" class="text-sm text-error" data-testid="pipeline-error">
-          {{ errorMessage }}
-        </p>
-      </div>
-    </template>
-
-    <template #footer>
-      <div class="flex w-full flex-wrap items-center gap-2">
+        </template>
+        <!-- Shown while hovering the column: adds a new stage right after it. -->
         <UButton
-          label="Duplicar"
-          icon="i-lucide-copy"
+          icon="i-lucide-plus"
           color="neutral"
-          variant="ghost"
-          :loading="busy === 'duplicate'"
-          :disabled="busy !== null"
-          data-testid="pipeline-duplicate"
-          @click="duplicate"
+          variant="soft"
+          size="xs"
+          :aria-label="`Adicionar etapa depois de ${row.name}`"
+          class="absolute top-1/2 -right-1 z-10 translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 opacity-0 transition-opacity group-hover:opacity-60 hover:opacity-100 focus-visible:opacity-100"
+          data-testid="stage-insert"
+          @click="addStage(row)"
         />
-        <UTooltip :text="canDelete ? undefined : 'A empresa precisa de pelo menos um funil.'">
-          <UButton
-            :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir funil'"
-            icon="i-lucide-trash-2"
-            color="error"
-            :variant="confirmDelete ? 'solid' : 'ghost'"
-            :loading="busy === 'delete'"
-            :disabled="!canDelete || busy !== null"
-            data-testid="pipeline-delete"
-            @click="remove"
-          />
-        </UTooltip>
-        <div class="ms-auto flex gap-2">
-          <UButton label="Cancelar" color="neutral" variant="ghost" @click="open = false" />
-          <UButton
-            label="Salvar"
-            :loading="busy === 'save'"
-            :disabled="busy !== null"
-            data-testid="pipeline-save"
-            @click="save"
-          />
-        </div>
-      </div>
-    </template>
-  </UModal>
+      </section>
+      <button
+        type="button"
+        class="flex min-w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-default text-sm text-muted hover:border-accented hover:text-default"
+        data-testid="stage-new"
+        @click="addStage()"
+      >
+        <UIcon name="i-lucide-plus" class="size-5" />
+        Adicionar etapa
+      </button>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -162,8 +168,7 @@ interface Row {
 }
 
 const props = defineProps<{ pipeline: EditPipeline, canDelete: boolean }>()
-const emit = defineEmits<{ saved: [], duplicated: [id: number], deleted: [] }>()
-const open = defineModel<boolean>('open', { default: false })
+const emit = defineEmits<{ close: [], saved: [], duplicated: [id: number], deleted: [] }>()
 
 const api = useApi()
 const toast = useToast()
@@ -193,8 +198,8 @@ function reset() {
   confirmDelete.value = false
 }
 
-// Every open, and every reload of the pipeline (after a save, or the copy), starts from the saved one.
-watch([open, () => props.pipeline], () => open.value && reset(), { immediate: true })
+// Starts from the saved pipeline, and again on every reload of it (after a save, or the copy).
+watch(() => props.pipeline, reset, { immediate: true })
 
 const base = () => `/companies/${company.value!.id}`
 const pipelineUrl = () => `${base()}/pipelines/${props.pipeline.id}`
@@ -312,7 +317,7 @@ async function save() {
     if (order.join() !== saved.join()) {
       await api.request(`${pipelineUrl()}/stages/order`, { method: 'PUT', body: { stage_ids: order } })
     }
-    open.value = false
+    emit('close')
   }
   catch (err) {
     toast.add({ title: 'Não foi possível salvar o funil', description: apiErrorMessage(err), color: 'error' })
@@ -352,7 +357,6 @@ async function remove() {
       return
     }
     await api.request(pipelineUrl(), { method: 'DELETE' })
-    open.value = false
     emit('deleted')
   }
   catch (err) {

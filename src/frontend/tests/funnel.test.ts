@@ -7,7 +7,7 @@ import USelect from '@nuxt/ui/components/Select.vue'
 import IndexPage from '~/pages/index.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
 import DealCardSettingsModal from '~/components/DealCardSettingsModal.vue'
-import PipelineEditModal from '~/components/PipelineEditModal.vue'
+import PipelineEditor from '~/components/PipelineEditor.vue'
 
 enableAutoUnmount(afterEach)
 
@@ -215,28 +215,42 @@ describe('funnel page', () => {
     expect(wrapper.findComponent(DealCardSettingsModal).props('open')).toBe(true)
   })
 
-  it('lets managers edit the pipeline and follows a duplicate or a delete', async () => {
+  it('turns the board into the stage editor, without deals, until it closes', async () => {
     mockApi()
     const wrapper = await mountBoard()
 
     await wrapper.find('[data-testid="edit-pipeline"]').trigger('click')
-    const modal = wrapper.findComponent(PipelineEditModal)
-    expect(modal.props()).toMatchObject({ open: true, pipeline: PIPELINE, canDelete: true })
+    const editor = wrapper.findComponent(PipelineEditor)
+    expect(editor.props()).toMatchObject({ pipeline: PIPELINE, canDelete: true })
+    expect(wrapper.find('[data-testid="deal-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pipeline-picker"]').exists()).toBe(false)
 
     request.mockClear()
-    modal.vm.$emit('saved')
+    editor.vm.$emit('saved')
     await flushPromises()
     expect(request).toHaveBeenCalledWith('/companies/c1/pipelines', { query: { page_size: 100 } })
 
-    modal.vm.$emit('duplicated', 8)
+    editor.vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.findComponent(PipelineEditor).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="deal-card"]').exists()).toBe(true)
+  })
+
+  it('follows a duplicate to the copy and a delete back to the first pipeline', async () => {
+    mockApi()
+    const wrapper = await mountBoard()
+    await wrapper.find('[data-testid="edit-pipeline"]').trigger('click')
+
+    wrapper.findComponent(PipelineEditor).vm.$emit('duplicated', 8)
     await flushPromises()
     expect(useCookie('crm_pipeline').value).toBe(8)
-    expect(wrapper.findComponent(PipelineEditModal).props('pipeline')).toEqual(OTHER_PIPELINE)
+    expect(wrapper.findComponent(PipelineEditor).props('pipeline')).toEqual(OTHER_PIPELINE)
 
-    wrapper.findComponent(PipelineEditModal).vm.$emit('deleted')
+    wrapper.findComponent(PipelineEditor).vm.$emit('deleted')
     await flushPromises()
     expect(useCookie('crm_pipeline').value).toBeFalsy()
-    expect(wrapper.findComponent(PipelineEditModal).props('pipeline')).toEqual(PIPELINE)
+    expect(wrapper.findComponent(PipelineEditor).exists()).toBe(false)
+    expect(wrapper.findComponent(USelect).props('modelValue')).toBe(7)
   })
 
   it('hides the card settings from members', async () => {

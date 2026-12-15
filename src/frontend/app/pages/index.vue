@@ -16,6 +16,16 @@
         description="Você ainda não participa de nenhuma empresa."
       />
 
+      <PipelineEditor
+        v-else-if="editing && pipeline"
+        :pipeline="pipeline"
+        :can-delete="pipelines.length > 1"
+        @close="editing = false"
+        @saved="refreshNuxtData('funnel-pipelines')"
+        @duplicated="showPipeline"
+        @deleted="editing = false; showPipeline(null)"
+      />
+
       <template v-else>
         <div class="flex items-center gap-1">
           <USelect
@@ -37,7 +47,7 @@
               size="xs"
               aria-label="Editar funil"
               data-testid="edit-pipeline"
-              @click="editOpen = true"
+              @click="editing = true"
             />
           </UTooltip>
           <UTooltip v-if="canCustomize" text="Personalizar cards">
@@ -159,15 +169,6 @@
         @created="refreshNuxtData('funnel-board')"
       />
       <DealCardSettingsModal v-if="canCustomize" v-model:open="settingsOpen" />
-      <PipelineEditModal
-        v-if="canCustomize && pipeline"
-        v-model:open="editOpen"
-        :pipeline="pipeline"
-        :can-delete="pipelines.length > 1"
-        @saved="refreshNuxtData('funnel-pipelines')"
-        @duplicated="showPipeline"
-        @deleted="showPipeline(null)"
-      />
       <DealHoverCard ref="hoverCard" :fields="layout.tooltip" />
     </template>
   </UDashboardPanel>
@@ -175,7 +176,7 @@
 
 <script setup lang="ts">
 import type { BoardDeal as Deal } from '~/utils/dealCard'
-import type { EditPipeline as Pipeline } from '~/components/PipelineEditModal.vue'
+import type { EditPipeline as Pipeline } from '~/components/PipelineEditor.vue'
 
 
 interface StageSummary {
@@ -217,9 +218,10 @@ const { data: pipelines, status, error } = await useAsyncData(
 const pipelineId = useCookie<number | null>('crm_pipeline', { default: () => null })
 const pipeline = computed(() => pipelines.value.find(p => p.id === pipelineId.value) ?? pipelines.value[0] ?? null)
 
-const editOpen = ref(false)
+// The pencil turns the board into the stage editor (no deals) until it saves or cancels.
+const editing = ref(false)
 
-// After a duplicate the board (and the open edit modal) move to the copy; after a delete, to the first pipeline.
+// After a duplicate the board (and the open editor) move to the copy; after a delete, to the first pipeline.
 async function showPipeline(id: number | null) {
   pipelineId.value = id
   await refreshNuxtData('funnel-pipelines')
