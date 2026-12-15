@@ -5,12 +5,14 @@ from ninja import Query, Status
 from ninja_extra import api_controller, route
 from ninja_extra.permissions import IsAuthenticated
 from ninja_extra.schemas import PaginatedResponseSchema
+from pydantic import Json
 
 from api.endpoints.base import BaseController
 from api.listing import listing
 from app.companies import services as companies
 from app.deals import services
 from app.deals.schemas import (
+    DealConditions,
     DealFilter,
     DealIn,
     DealOut,
@@ -41,18 +43,36 @@ class DealController(BaseController):
         },
         default_ordering="-created_at",
     )
-    def list_deals(self, company_id: UUID, filters: Query[DealFilter]):
+    def list_deals(
+        self,
+        company_id: UUID,
+        filters: Query[DealFilter],
+        conditions: Json[DealConditions] | None = None,
+    ):
         actor = companies.get_membership(self.current_user, company_id)
-        return services.list_deals(actor, filters=filters.get_filter_expression())
+        return services.list_deals(
+            actor,
+            filters=filters.get_filter_expression(),
+            conditions=conditions.model_dump() if conditions else None,
+        )
 
     @route.get(
         "/{company_id}/deals/summary",
         response=list[StageSummaryOut],
         url_name="deal-summary",
     )
-    def summarize_deals(self, company_id: UUID, filters: Query[DealFilter]):
+    def summarize_deals(
+        self,
+        company_id: UUID,
+        filters: Query[DealFilter],
+        conditions: Json[DealConditions] | None = None,
+    ):
         actor = companies.get_membership(self.current_user, company_id)
-        return services.summarize_deals(actor, filters=filters.get_filter_expression())
+        return services.summarize_deals(
+            actor,
+            filters=filters.get_filter_expression(),
+            conditions=conditions.model_dump() if conditions else None,
+        )
 
     @route.post("/{company_id}/deals", response={201: DealOut}, url_name="deal-create")
     def create_deal(self, company_id: UUID, payload: DealIn):

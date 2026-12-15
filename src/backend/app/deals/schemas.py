@@ -1,6 +1,6 @@
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from ninja import FilterLookup, Schema
 from pydantic import Field, StringConstraints, model_validator
@@ -12,6 +12,20 @@ from app.people.schemas import TagRefOut
 DealName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 LostReason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 Money = Annotated[Decimal, Field(ge=0, max_digits=15, decimal_places=2)]
+
+
+class DealCondition(Schema):
+    """One condition of the filter language; the rules live in `app.deals.conditions`."""
+
+    entity: Literal["deal", "person", "corporation"]
+    field: str
+    operator: str
+    value: Any = None
+
+
+class DealConditions(Schema):
+    all: list[DealCondition] = Field(default_factory=list, max_length=20)
+    any: list[DealCondition] = Field(default_factory=list, max_length=20)
 
 
 class DealIn(Schema):

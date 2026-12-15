@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 import pytest
@@ -551,3 +552,78 @@ def test_changing_the_owner_moves_the_person_too(as_, team, company, deal, perso
 
     assert response.status_code == 200
     assert person.__class__.all_objects.get(pk=person.pk).owner_id == team["member"].user_id
+
+
+class TestConditions:
+    @staticmethod
+    def query(*conds, mode="all") -> dict:
+        return {"conditions": json.dumps({mode: list(conds)})}
+
+    @pytest.fixture
+    def person_cond(self):
+        return {"entity": "person", "field": "name", "operator": "is", "value": "ann"}
+
+    def test_needs_a_token(self, client, company, person_cond):
+        assert client.get(list_url(company), self.query(person_cond)).status_code == 401
+        assert client.get(summary_url(company), self.query(person_cond)).status_code == 401
+
+    def test_non_member_gets_404(self, stranger, company, person_cond):
+        assert stranger.get(list_url(company), self.query(person_cond)).status_code == 404
+        assert stranger.get(summary_url(company), self.query(person_cond)).status_code == 404
+
+    @pytest.mark.parametrize("role", ALL_ROLES)
+    def test_filters_the_list(self, as_, team, company, pipe, deal, person_cond, role):
+        pipeline, stages = pipe
+        services.create_deal(
+            actor=team["owner"],
+            name="Other",
+            pipeline_id=pipeline.pk,
+            stage_id=stages[0].pk,
+            person_id=people_services.create_person(actor=team["owner"], name="Zed").pk,
+        )
+        client = as_(role)
+        assert names(client, company, self.query(person_cond)) == ["Big deal"]
+        assert names(client, company, self.query(person_cond, mode="any")) == ["Big deal"]
+        assert names(client, company) == ["Other", "Big deal"]
+        assert names(client, company, {"conditions": '{"all": [], "any": []}'}) == [
+            "Other",
+            "Big deal",
+        ]
+
+    def test_filters_the_summary(self, as_, company, pipe, deal, person_cond):
+        _, stages = pipe
+        client = as_("member")
+        assert client.get(summary_url(company), self.query(person_cond)).json() == [
+            {"stage_id": stages[0].pk, "count": 1, "total_value": "0.00"}
+        ]
+        miss = {**person_cond, "value": "nobody"}
+        assert client.get(summary_url(company), self.query(miss)).json() == []
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "not json",
+            '{"all": "x"}',
+            '{"all": [{"entity": "company", "field": "a", "operator": "is"}]}',
+            '{"all": [{"entity": "deal", "field": "name"}]}',
+            json.dumps({"all": [{"entity": "deal", "field": "name", "operator": "is"}] * 21}),
+        ],
+    )
+    def test_malformed_conditions_are_422(self, as_, company, raw):
+        for url in (list_url(company), summary_url(company)):
+            assert as_("owner").get(url, {"conditions": raw}).status_code == 422
+
+    def test_unknown_field_or_operator_is_422(self, as_, company):
+        bad_field = {"entity": "deal", "field": "foo", "operator": "is", "value": 1}
+        bad_op = {"entity": "deal", "field": "name", "operator": "gt", "value": 1}
+        for cond, text in ((bad_field, "Unknown field 'deal.foo'."), (bad_op, "doesn't apply")):
+            for url in (list_url(company), summary_url(company)):
+                response = as_("owner").get(url, self.query(cond))
+                assert response.status_code == 422
+                assert text in response.json()["detail"]
+
+    def test_other_tenants_deals_stay_hidden(self, as_, company, other_tenant, deal):
+        cond = {"entity": "person", "field": "name", "operator": "is", "value": "eve"}
+        assert names(as_("owner"), company, self.query(cond)) == []
+        url = list_url(other_tenant["deal"].company)
+        assert as_("owner").get(url, self.query(cond)).status_code == 404

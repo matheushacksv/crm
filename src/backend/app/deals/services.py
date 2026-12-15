@@ -20,6 +20,7 @@ from app.activities.services import follow_deal_links
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Company, Membership
 from app.corporations.models import Corporation
+from app.deals.conditions import conditions_q
 from app.deals.models import Currency, Deal, DealStatus, LostReason
 from app.people.models import Person
 from app.pipelines.models import Pipeline, Stage
@@ -167,16 +168,28 @@ def _queryset(actor: Membership) -> QuerySet[Deal]:
     )
 
 
-def list_deals(actor: Membership, *, filters: Q | None = None) -> QuerySet[Deal]:
+def list_deals(
+    actor: Membership,
+    *,
+    filters: Q | None = None,
+    conditions: Mapping[str, Any] | None = None,
+) -> QuerySet[Deal]:
     qs = _queryset(actor)
+    if conditions is not None:
+        qs = qs.filter(conditions_q(actor, conditions))
     return qs.filter(filters) if filters is not None else qs
 
 
-def summarize_deals(actor: Membership, *, filters: Q | None = None) -> list[Mapping[str, Any]]:
+def summarize_deals(
+    actor: Membership,
+    *,
+    filters: Q | None = None,
+    conditions: Mapping[str, Any] | None = None,
+) -> list[Mapping[str, Any]]:
     """Deal count and total value per stage, for the kanban column headers."""
     # Filter first, then aggregate over distinct deals: a tag filter joins tags and
     # would otherwise count a deal once per matching row.
-    matching = list_deals(actor, filters=filters).values("pk")
+    matching = list_deals(actor, filters=filters, conditions=conditions).values("pk")
     return list(
         Deal.objects.for_tenant(actor)
         .filter(pk__in=matching)
