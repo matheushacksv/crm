@@ -13,7 +13,6 @@ from uuid import UUID
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models.fetch_modes import FetchMode
 from django.utils import timezone
 
 from app.common.exceptions import NotFound
@@ -92,10 +91,8 @@ class TenantModel(models.Model):
         db: str | None,
         field_names: Collection[str],
         values: Collection[Any],
-        *,
-        fetch_mode: FetchMode | None = None,
     ) -> Self:
-        instance = super().from_db(db, field_names, values, fetch_mode=fetch_mode)
+        instance = super().from_db(db, field_names, values)
         instance._loaded_owner_id = instance.__dict__.get("owner_id")
         return instance
 
