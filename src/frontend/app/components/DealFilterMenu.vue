@@ -1,0 +1,89 @@
+<!-- The funnel's filter picker: favorites, one filter per user, and the built-in and saved ones. -->
+<template>
+  <UPopover v-model:open="open" :content="{ align: 'end' }">
+    <UButton
+      icon="i-lucide-filter"
+      trailing-icon="i-lucide-chevron-down"
+      :label="active.label"
+      color="neutral"
+      variant="outline"
+      size="sm"
+      class="max-w-56"
+      :ui="{ label: 'truncate' }"
+      data-testid="filter-menu"
+    />
+
+    <template #content>
+      <div class="flex w-72 flex-col gap-2 p-2">
+        <UTabs v-model="tab" :items="tabs" :content="false" size="xs" variant="link" />
+
+        <ul class="max-h-80 overflow-y-auto" data-testid="filter-options">
+          <template v-for="section in sections" :key="section.title">
+            <li v-if="section.title && section.filters.length" class="px-2 pt-2 pb-1 text-xs font-medium text-muted">
+              {{ section.title }}
+            </li>
+            <li v-for="filter in section.filters" :key="filter.key" class="group flex items-center gap-1">
+              <button
+                type="button"
+                class="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-start text-sm hover:bg-elevated"
+                :class="filter.key === modelValue ? 'font-semibold text-primary' : 'text-default'"
+                data-testid="filter-option"
+                @click="pick(filter.key)"
+              >
+                {{ filter.label }}
+              </button>
+              <UButton
+                icon="i-lucide-star"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                :class="favorites.includes(filter.key) ? 'text-warning' : 'text-dimmed opacity-0 group-hover:opacity-100 focus-visible:opacity-100'"
+                :aria-label="favorites.includes(filter.key) ? `Remover ${filter.label} dos favoritos` : `Favoritar ${filter.label}`"
+                :aria-pressed="favorites.includes(filter.key)"
+                data-testid="filter-favorite"
+                @click="emit('toggle-favorite', filter.key)"
+              />
+            </li>
+          </template>
+          <li v-if="!sections.some(s => s.filters.length)" class="px-2 py-3 text-sm text-muted" data-testid="filter-empty">
+            {{ tab === 'favorites' ? 'Marque filtros com a estrela para vê-los aqui.' : 'Nada aqui ainda.' }}
+          </li>
+        </ul>
+      </div>
+    </template>
+  </UPopover>
+</template>
+
+<script setup lang="ts">
+const props = defineProps<{
+  groups: { users: FunnelFilter[], others: FunnelFilter[], saved: FunnelFilter[] }
+  favorites: string[]
+  active: FunnelFilter
+}>()
+const modelValue = defineModel<string>({ required: true })
+const emit = defineEmits<{ 'toggle-favorite': [key: string] }>()
+
+const open = ref(false)
+const tabs = [
+  { label: 'Favoritos', value: 'favorites' },
+  { label: 'Usuários', value: 'users' },
+  { label: 'Outros', value: 'others' }
+]
+const tab = ref(props.favorites.length ? 'favorites' : 'others')
+
+const all = computed(() => [...props.groups.others, ...props.groups.users, ...props.groups.saved])
+
+const sections = computed<{ title?: string, filters: FunnelFilter[] }[]>(() => {
+  if (tab.value === 'favorites') {
+    // In the order they were starred; a favorite that no longer exists is skipped.
+    return [{ filters: props.favorites.map(key => all.value.find(f => f.key === key)).filter(f => f !== undefined) }]
+  }
+  if (tab.value === 'users') return [{ filters: props.groups.users }]
+  return [{ filters: props.groups.others }, { title: 'Personalizados', filters: props.groups.saved }]
+})
+
+function pick(key: string) {
+  modelValue.value = key
+  open.value = false
+}
+</script>

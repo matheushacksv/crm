@@ -54,6 +54,7 @@ export interface BoardDeal {
   created_at: string
   updated_at: string
   last_activity_updated_at: string | null // last activity created, edited or completed
+  status: 'open' | 'won' | 'lost'
 }
 
 const DAY = 86_400_000
