@@ -44,6 +44,48 @@
       <USkeleton v-else-if="status === 'pending'" class="h-40 w-full" />
 
       <div v-else-if="data" class="space-y-4">
+        <section class="flex flex-wrap items-center justify-between gap-2" data-testid="deal-header">
+          <div class="flex items-center gap-2">
+            <UIcon name="i-lucide-user" class="size-4 shrink-0 text-muted" />
+            <MemberSelect v-model="owner" class="w-56" aria-label="Responsável" data-testid="deal-owner" />
+          </div>
+          <div class="flex items-center gap-2">
+            <template v-if="data.deal.status === 'open'">
+              <UButton
+                label="Ganho"
+                color="success"
+                :disabled="saving"
+                data-testid="deal-won"
+                @click="patchDeal({ status: 'won' }, 'Não foi possível marcar como ganho')"
+              />
+              <UButton
+                label="Perdido"
+                color="error"
+                :disabled="saving"
+                data-testid="deal-lost"
+                @click="lostOpen = true"
+              />
+            </template>
+            <template v-else>
+              <UBadge
+                :label="STATUS_LABELS[data.deal.status]"
+                :color="data.deal.status === 'won' ? 'success' : 'error'"
+                variant="subtle"
+                data-testid="deal-status"
+              />
+              <UButton
+                label="Reabrir"
+                icon="i-lucide-rotate-ccw"
+                color="neutral"
+                variant="outline"
+                :disabled="saving"
+                data-testid="deal-reopen"
+                @click="patchDeal({ status: 'open' }, 'Não foi possível reabrir o negócio')"
+              />
+            </template>
+          </div>
+        </section>
+
         <section class="space-y-2">
           <p class="text-xs text-muted">
             {{ data.pipeline.name }}
@@ -136,6 +178,11 @@
           </UCard>
         </div>
 
+        <DealLostModal
+          v-model:open="lostOpen"
+          @confirm="(body) => patchDeal({ status: 'lost', ...body }, 'Não foi possível marcar como perdido')"
+        />
+
         <DealEditModal
           v-model:open="editOpen"
           :deal="data.deal"
@@ -181,6 +228,7 @@ interface Deal extends EditableDeal {
   pipeline_id: number
   stage_id: number
   lost_reason: string
+  lost_note: string
   person_id: number | null
   person_name: string | null
   corporation_id: number | null
@@ -239,10 +287,10 @@ const details = computed((): DetailRow[] => {
     { label: 'Valor', value: formatMoney(deal.value) },
     { label: 'Status', value: STATUS_LABELS[deal.status] },
     ...(deal.status === 'lost' && deal.lost_reason ? [{ label: 'Motivo da perda', value: deal.lost_reason }] : []),
+    ...(deal.status === 'lost' && deal.lost_note ? [{ label: 'Observação da perda', value: deal.lost_note }] : []),
     { label: 'Etapa', value: `${pipeline.name} · ${pipeline.stages.find(s => s.id === deal.stage_id)?.name ?? '—'}` },
     { label: 'Empresa', value: deal.corporation_name, to: `/corporations/${deal.corporation_id}` },
     { label: 'Pessoa', value: deal.person_name, to: `/people/${deal.person_id}` },
-    { label: 'Responsável', value: deal.owner_name },
     { label: 'Criado em', value: formatDate(deal.created_at) }
   ]
 })
@@ -311,21 +359,36 @@ async function toggleDone(activity: Activity) {
 }
 
 const saving = ref(false)
+const lostOpen = ref(false)
 
-async function moveTo(stage: Stage) {
-  if (!data.value || !company.value || saving.value || stage.id === data.value.deal.stage_id) return
+/** Saves a change to the deal and shows the saved deal; on failure the page keeps what it had. */
+async function patchDeal(body: Record<string, unknown>, failure: string) {
+  if (!data.value || !company.value || saving.value) return
   saving.value = true
   try {
-    data.value.deal = await api.request<Deal>(`/companies/${company.value.id}/deals/${data.value.deal.id}`, {
+    const deal = await api.request<Deal>(`/companies/${company.value.id}/deals/${data.value.deal.id}`, {
       method: 'PATCH',
-      body: { stage_id: stage.id }
+      body
     })
+    // useAsyncData data is a shallow ref: replace it, or computed views like the details stay stale.
+    data.value = { ...data.value, deal }
   }
   catch (err) {
-    toast.add({ title: 'Não foi possível mover o negócio', description: apiErrorMessage(err), color: 'error' })
+    toast.add({ title: failure, description: apiErrorMessage(err), color: 'error' })
   }
   finally {
     saving.value = false
   }
+}
+
+// Changing it also moves the deal's person and corporation to the new owner (backend rule).
+const owner = computed({
+  get: () => data.value?.deal.owner_id ?? null,
+  set: (ownerId: number | null) => void patchDeal({ owner_id: ownerId }, 'Não foi possível trocar o responsável')
+})
+
+function moveTo(stage: Stage) {
+  if (stage.id === data.value?.deal.stage_id) return
+  void patchDeal({ stage_id: stage.id }, 'Não foi possível mover o negócio')
 }
 </script>

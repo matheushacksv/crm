@@ -33,10 +33,12 @@ const DEAL = {
   pipeline_id: 7,
   stage_id: 2,
   lost_reason: '',
+  lost_note: '',
   person_id: 3,
   person_name: 'Ana Lima',
   corporation_id: 4,
   corporation_name: 'Acme SA',
+  owner_id: 2,
   owner_name: 'Bia',
   tags: [{ id: 1, name: 'Quente', color: '#ef4444' }],
   created_at: '2026-12-10T12:00:00Z'
@@ -63,22 +65,23 @@ function activity(id: number, overrides: Record<string, unknown> = {}) {
 let ACTIVITIES: ReturnType<typeof activity>[] = []
 
 function mockApi(
-  patch = vi.fn((_url: string, opts: { body: { stage_id: number } }) => ({ ...DEAL, stage_id: opts.body.stage_id })),
+  patch = vi.fn((_url: string, opts: { body: Record<string, unknown> }) => ({ ...DEAL, ...opts.body })),
   deal: Record<string, unknown> = DEAL
 ) {
-  request.mockImplementation((url: string, opts?: { method?: string, body: { stage_id: number } }) => {
+  request.mockImplementation((url: string, opts?: { method?: string, body: Record<string, unknown> }) => {
     if (url.startsWith('/companies/c1/activities/') && opts?.method === 'PATCH') return {}
     if (opts?.method === 'PATCH') return patch(url, opts)
     if (url === '/companies/c1/activities') return { count: ACTIVITIES.length, next: null, previous: null, results: ACTIVITIES }
     if (url === '/companies/c1/deals/5') return deal
     if (url === '/companies/c1/pipelines/7') return PIPELINE
+    if (url === '/companies/c1/members') return { count: 1, next: null, previous: null, results: [{ user_id: 2, email: 'bia@acme.com', name: 'Bia' }] }
     throw new Error(`unexpected ${url}`)
   })
   return patch
 }
 
 async function mountDeal() {
-  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true } } })
+  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true, DealLostModal: true } } })
   await flushPromises()
   return wrapper
 }
@@ -135,6 +138,7 @@ describe('deal page', () => {
 
     expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { stage_id: 3 } })
     expect(stageButtons(wrapper)[2]!.attributes('aria-current')).toBe('step')
+    expect(wrapper.find('[data-testid="deal-details"]').text()).toContain('Vendas · Fechamento')
   })
 
   it('ignores a click on the current stage', async () => {
@@ -173,6 +177,66 @@ describe('deal page', () => {
     finally {
       route.query = {}
     }
+  })
+
+  it('changes the owner from the header', async () => {
+    const patch = mockApi()
+    const wrapper = await mountDeal()
+
+    wrapper.findComponent({ name: 'MemberSelect' }).vm.$emit('update:modelValue', 9)
+    await flushPromises()
+
+    expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { owner_id: 9 } })
+  })
+
+  it('marks the deal as won, then reopens it', async () => {
+    const patch = mockApi()
+    const wrapper = await mountDeal()
+    expect(wrapper.find('[data-testid="deal-reopen"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="deal-won"]').trigger('click')
+    await flushPromises()
+
+    expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { status: 'won' } })
+    expect(wrapper.find('[data-testid="deal-status"]').text()).toBe('Ganho')
+    expect(wrapper.find('[data-testid="deal-won"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="deal-reopen"]').trigger('click')
+    await flushPromises()
+
+    expect(patch).toHaveBeenLastCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { status: 'open' } })
+    expect(wrapper.find('[data-testid="deal-won"]').exists()).toBe(true)
+  })
+
+  it('marks the deal as lost with the reason and note from the modal', async () => {
+    const patch = mockApi()
+    const wrapper = await mountDeal()
+    const modal = () => wrapper.findComponent({ name: 'DealLostModal' })
+
+    await wrapper.find('[data-testid="deal-lost"]').trigger('click')
+    expect(modal().props('open')).toBe(true)
+    modal().vm.$emit('confirm', { lost_reason: 'Preço', lost_note: 'Achou caro' })
+    await flushPromises()
+
+    expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', {
+      method: 'PATCH',
+      body: { status: 'lost', lost_reason: 'Preço', lost_note: 'Achou caro' }
+    })
+    expect(wrapper.find('[data-testid="deal-status"]').text()).toBe('Perdido')
+    const details = wrapper.find('[data-testid="deal-details"]').text()
+    expect(details).toContain('Motivo da perdaPreço')
+    expect(details).toContain('Observação da perdaAchou caro')
+  })
+
+  it('warns when the status change fails', async () => {
+    mockApi(vi.fn().mockRejectedValue(new Error('boom')))
+    const wrapper = await mountDeal()
+
+    await wrapper.find('[data-testid="deal-won"]').trigger('click')
+    await flushPromises()
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível marcar como ganho', color: 'error' }))
+    expect(wrapper.find('[data-testid="deal-won"]').exists()).toBe(true)
   })
 
   it('keeps the stage and warns when saving fails', async () => {
