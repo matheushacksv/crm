@@ -49,6 +49,22 @@ def mailers_setting(debug: bool, env: Env) -> dict[str, dict[str, Any]]:
     }
 
 
+def cache_settings(env: Env) -> dict[str, dict[str, Any]]:
+    """``CACHES``: Redis when ``REDIS_URL`` is set (shared by every worker and instance,
+    so throttling counts per client across the whole app), else per-process memory."""
+    url = env("REDIS_URL", default="")
+    if url:
+        return {
+            "default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": url}
+        }
+    return {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "crm-default",
+        }
+    }
+
+
 DEV_FRONTEND_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
 
 

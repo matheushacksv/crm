@@ -3,7 +3,7 @@ from pathlib import Path
 
 from decouple import Csv, config
 
-from core.env import cors_allowed_origins, mailers_setting, security_settings
+from core.env import cache_settings, cors_allowed_origins, mailers_setting, security_settings
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -204,12 +204,8 @@ NINJA_JWT = {
 # LocMemCache is PER PROCESS: with N gunicorn workers the effective limit is N times the
 # configured rate. TODO: switch to a shared cache (Redis or DB) before scaling out.
 
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "crm-default",
-    },
-}
+# Redis when REDIS_URL is set (needed with several workers/instances); memory otherwise.
+CACHES = cache_settings(config)
 
 # Rates are "<count>/<period>" (s, m, h, d), keyed by client IP.
 THROTTLE_LOGIN = config("THROTTLE_LOGIN", default="10/min")  # token pair + refresh

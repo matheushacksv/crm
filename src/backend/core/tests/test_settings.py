@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from django.test import Client, override_settings
 
-from core.env import cors_allowed_origins, mailers_setting, security_settings
+from core.env import cache_settings, cors_allowed_origins, mailers_setting, security_settings
 
 MANAGE_PY = Path(__file__).resolve().parents[2] / "manage.py"
 
@@ -158,3 +158,19 @@ def test_cors_origins_default_to_none_in_production():
 def test_cors_origins_from_env():
     env = make_env({"CORS_ALLOWED_ORIGINS": "https://app.example.com,https://b.example.com"})
     assert cors_allowed_origins(False, env) == ["https://app.example.com", "https://b.example.com"]
+
+
+def test_cache_is_redis_when_redis_url_is_set():
+    env = make_env({"REDIS_URL": "redis://redis:6379/0"})
+    assert cache_settings(env) == {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": "redis://redis:6379/0",
+        }
+    }
+
+
+def test_cache_is_per_process_memory_without_redis_url():
+    assert cache_settings(make_env())["default"]["BACKEND"] == (
+        "django.core.cache.backends.locmem.LocMemCache"
+    )
