@@ -200,3 +200,19 @@ class TestUserMembershipsInline:
         )
         assert post_user(admin_client, member.user, rows=rows).status_code == 302
         assert not Membership.objects.filter(pk=member.pk).exists()
+
+
+class TestUserMembershipsLimits:
+    def test_joining_a_second_company_is_a_form_error(
+        self, admin_client, team, make_user, make_membership
+    ):
+        globex = Company.objects.create(name="Globex")
+        newcomer = make_user("new@example.com")
+        make_membership(newcomer, globex, Role.MEMBER)
+        rows = [
+            *membership_rows(list(newcomer.memberships.all()), parent="user", other="company"),
+            {"company": team["owner"].company_id, "role": Role.MEMBER},
+        ]
+        response = post_user(admin_client, newcomer, rows=rows)
+        assert response.status_code == 200
+        assert "belongs to another company" in response.content.decode()

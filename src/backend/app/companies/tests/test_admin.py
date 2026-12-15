@@ -234,3 +234,87 @@ class TestDealCardReadOnly:
         post_company(admin_client, company, [], initial=0, deal_card="{}")
         company.refresh_from_db()
         assert company.deal_card == default_deal_card()
+
+
+class TestMembershipLimits:
+    @pytest.fixture
+    def busy(self, make_user, make_membership):
+        """Owns Globex."""
+        user = make_user("busy@example.com")
+        make_membership(user, Company.objects.create(name="Globex"), Role.OWNER)
+        return user
+
+    def test_company_inline_refuses_owner_of_another_company(
+        self, admin_client, team, company, busy
+    ):
+        rows = [*team_rows(team), {"user": busy.pk, "company": company.pk, "role": Role.OWNER}]
+        rows[0]["role"] = Role.ADMIN
+        response = post_company(admin_client, company, rows, initial=len(rows) - 1)
+        assert response.status_code == 200
+        assert "already owns another company" in response.content.decode()
+
+    def test_company_inline_refuses_member_of_another_company(
+        self, admin_client, team, company, make_user, make_membership
+    ):
+        other_member = make_user("om@example.com")
+        make_membership(other_member, Company.objects.create(name="Globex"), Role.MEMBER)
+        rows = [
+            *team_rows(team),
+            {"user": other_member.pk, "company": company.pk, "role": Role.MEMBER},
+        ]
+        response = post_company(admin_client, company, rows, initial=len(rows) - 1)
+        assert response.status_code == 200
+        assert "belongs to another company" in response.content.decode()
+
+    def test_company_inline_allows_owner_of_another_as_member(
+        self, admin_client, team, company, busy
+    ):
+        rows = [*team_rows(team), {"user": busy.pk, "company": company.pk, "role": Role.MEMBER}]
+        response = post_company(admin_client, company, rows, initial=len(rows) - 1)
+        assert response.status_code == 302
+
+    def test_add_page_refuses_owner_who_owns_another_company(self, admin_client, busy):
+        data = {
+            "name": "Initech",
+            "is_active": "on",
+            **inline_data("memberships", [{"user": busy.pk, "role": Role.OWNER}], 0),
+        }
+        response = admin_client.post(reverse("admin:companies_company_add"), data)
+        assert response.status_code == 200
+        assert "already owns another company" in response.content.decode()
+        assert not Company.objects.filter(name="Initech").exists()
+
+    def test_membership_admin_enforces_the_limits(self, admin_client, team, company, busy):
+        # Owning Globex doesn't stop busy from joining Acme as admin...
+        add = reverse("admin:companies_membership_add")
+        allowed = admin_client.post(
+            add, {"user": busy.pk, "company": company.pk, "role": Role.ADMIN}
+        )
+        assert allowed.status_code == 302
+        # ...but a member of Acme can't also join Globex.
+        globex = Company.objects.get(name="Globex")
+        response = admin_client.post(
+            add, {"user": team["member"].user_id, "company": globex.pk, "role": Role.MEMBER}
+        )
+        assert response.status_code == 200
+        assert "belongs to another company" in response.content.decode()
+        assert Membership.objects.filter(user=team["member"].user).count() == 1
+
+    def test_unchanged_legacy_rows_are_not_revalidated(self, admin_client, team, company, busy):
+        legacy = Membership.objects.create(user=busy, company=company, role=Role.MEMBER)
+        Membership.objects.create(
+            user=busy, company=Company.objects.create(name="Third"), role=Role.MEMBER
+        )
+        response = admin_client.post(
+            reverse("admin:companies_membership_change", args=[legacy.pk]),
+            {"user": busy.pk, "company": company.pk, "role": Role.MEMBER},
+        )
+        assert response.status_code == 302
+
+    def test_missing_field_reports_only_the_field_error(self, admin_client, team):
+        response = admin_client.post(
+            reverse("admin:companies_membership_add"),
+            {"user": team["member"].user_id, "role": Role.MEMBER},
+        )
+        assert response.status_code == 200
+        assert "belongs to another company" not in response.content.decode()

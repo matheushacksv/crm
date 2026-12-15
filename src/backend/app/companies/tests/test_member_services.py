@@ -144,3 +144,56 @@ class TestTransferOwnership:
     def test_cannot_transfer_to_self(self, team):
         with pytest.raises(Conflict):
             services.transfer_ownership(actor=team["owner"], target=team["owner"])
+
+
+class TestMembershipLimits:
+    @pytest.fixture
+    def other(self, make_user):
+        """A second company with its own owner, plus a user to move around."""
+        owner = make_user("owner2@example.com")
+        return services.create_company(owner=owner, name="Globex")
+
+    def test_create_company_refused_when_already_owner(self, team):
+        with pytest.raises(Conflict, match="already own a company"):
+            services.create_company(owner=team["owner"].user, name="Second")
+
+    def test_create_company_allowed_as_member_of_another(self, team):
+        assert services.create_company(owner=team["member"].user, name="Mine").is_owner
+
+    def test_create_company_allowed_when_old_one_is_inactive(self, team):
+        services.set_company_active(team["owner"].company, active=False)
+        assert services.create_company(owner=team["owner"].user, name="New").is_owner
+
+    def test_add_member_refused_when_belongs_to_another_company(self, team, other):
+        with pytest.raises(Conflict, match="belongs to another company"):
+            services.add_member(actor=other, email=team["member"].user.email, role=Role.MEMBER)
+        assert not Membership.objects.filter(
+            company=other.company, user=team["member"].user
+        ).exists()
+
+    def test_add_member_allowed_for_owner_of_own_company(self, team, other):
+        added = services.add_member(actor=other, email=team["owner"].user.email, role=Role.ADMIN)
+        assert added.role == Role.ADMIN
+
+    def test_add_member_allowed_when_other_company_is_inactive(self, team, other):
+        services.set_company_active(team["member"].company, active=False)
+        services.add_member(actor=other, email=team["member"].user.email, role=Role.MEMBER)
+
+    def test_add_member_allowed_after_leaving_the_other_company(self, team, other):
+        services.remove_member(actor=team["member"], target=team["member"])
+        services.add_member(actor=other, email=team["member"].user.email, role=Role.MEMBER)
+
+    def test_transfer_refused_when_target_owns_another_company(self, team, other):
+        services.add_member(actor=other, email=team["owner"].user.email, role=Role.ADMIN)
+        with pytest.raises(Conflict, match="already owns another company"):
+            services.transfer_ownership(
+                actor=other,
+                target=Membership.objects.get(company=other.company, user=team["owner"].user),
+            )
+        other.refresh_from_db()
+        assert other.role == Role.OWNER
+
+    def test_transfer_allowed_when_target_other_company_is_inactive(self, team, other):
+        added = services.add_member(actor=other, email=team["owner"].user.email, role=Role.ADMIN)
+        services.set_company_active(team["owner"].company, active=False)
+        assert services.transfer_ownership(actor=other, target=added).is_owner

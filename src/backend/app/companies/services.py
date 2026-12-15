@@ -49,11 +49,42 @@ def get_member(actor: Membership, user_id: int) -> Membership:
     return member
 
 
+# ---------- Membership limits ----------
+# A user owns at most one active company and is a non-owner member of at most
+# one other active company. Not a DB constraint: it depends on company activity.
+
+
+def ensure_can_own_company(
+    user_id: int,
+    *,
+    exclude_company_id: UUID | None = None,
+    message: str = "This user already owns another company.",
+) -> None:
+    owned = Membership.objects.active().filter(user_id=user_id, role=Role.OWNER)
+    if owned.exclude(Q(company_id=exclude_company_id)).exists():
+        raise Conflict(message)
+
+
+def ensure_can_join_company(user_id: int, company_id: UUID | None) -> None:
+    joined = Membership.objects.active().filter(user_id=user_id).exclude(role=Role.OWNER)
+    if joined.exclude(Q(company_id=company_id)).exists():
+        raise Conflict("This user already belongs to another company.")
+
+
+def ensure_membership_allowed(user_id: int, company_id: UUID | None, role: str) -> None:
+    """Both limits for one (user, company, role); the admin calls this."""
+    if role == Role.OWNER:
+        ensure_can_own_company(user_id, exclude_company_id=company_id)
+    else:
+        ensure_can_join_company(user_id, company_id)
+
+
 # ---------- Company ----------
 
 
 @transaction.atomic
 def create_company(*, owner: User, name: str) -> Membership:
+    ensure_can_own_company(owner.pk, message="You already own a company.")
     company = Company.objects.create(name=name)
     membership = Membership.objects.create(user=owner, company=company, role=Role.OWNER)
     create_default_pipeline(company)
@@ -100,6 +131,7 @@ def add_member(*, actor: Membership, email: str, role: Role) -> Membership:
         raise NotFound("User not found.")
     if Membership.objects.filter(company_id=actor.company_id, user=user).exists():
         raise Conflict("User is already a member of this company.")
+    ensure_can_join_company(user.pk, actor.company_id)
     return Membership.objects.create(company_id=actor.company_id, user=user, role=role)
 
 
@@ -130,6 +162,7 @@ def transfer_ownership(*, actor: Membership, target: Membership) -> Membership:
         raise NotAllowed("Only the account owner can transfer ownership.")
     if target.pk == actor.pk:
         raise Conflict("You already own this company.")
+    ensure_can_own_company(target.user_id, exclude_company_id=actor.company_id)
     # Demote first: the DB allows a single owner per company.
     actor.role = Role.ADMIN
     actor.save(update_fields=["role"])

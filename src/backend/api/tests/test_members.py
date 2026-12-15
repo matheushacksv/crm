@@ -235,3 +235,28 @@ class TestListMembersFiltersAndOrdering:
         ]
         assert names[0] == "ana"
         assert names[1:] == [None] * 4
+
+
+class TestMembershipLimits:
+    def test_add_member_of_another_company_gets_409(self, as_, make_user, make_membership):
+        busy = make_user("busy@example.com")
+        make_membership(busy, Company.objects.create(name="Globex"), Role.MEMBER)
+        response = as_("owner").post(
+            members_url(Membership.objects.get(user__email="owner@example.com").company),
+            {"email": busy.email},
+            content_type="application/json",
+        )
+        assert response.status_code == 409
+        assert response.json() == {"detail": "This user already belongs to another company."}
+
+    def test_transfer_to_owner_of_another_company_gets_409(
+        self, as_, team, company, make_user, make_membership
+    ):
+        busy = make_user("busy@example.com")
+        make_membership(busy, Company.objects.create(name="Globex"), Role.OWNER)
+        make_membership(busy, company, Role.ADMIN)
+        response = as_("owner").post(
+            transfer_url(company), {"user_id": busy.pk}, content_type="application/json"
+        )
+        assert response.status_code == 409
+        assert response.json() == {"detail": "This user already owns another company."}

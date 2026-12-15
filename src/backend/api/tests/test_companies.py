@@ -290,3 +290,11 @@ class TestListSearchAndOrdering:
             seen += [c["id"] for c in body["results"]]
         assert len(seen) == 7
         assert len(set(seen)) == 7
+
+
+class TestCreateLimit:
+    def test_second_owned_company_gets_409(self, api_client, user, make_membership, company):
+        make_membership(user, company, Role.OWNER)
+        response = api_client.post(URL, {"name": "Second"}, content_type="application/json")
+        assert response.status_code == 409
+        assert response.json() == {"detail": "You already own a company."}
