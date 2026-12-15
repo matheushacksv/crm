@@ -21,6 +21,8 @@ export interface Activity {
   remind_at: string | null
   done: boolean
   done_at: string | null
+  /** Pinned to the deal's Foco (shared); null = not pinned. */
+  pinned_at: string | null
   owner_id: number | null
   owner_name: string | null
   created_at: string

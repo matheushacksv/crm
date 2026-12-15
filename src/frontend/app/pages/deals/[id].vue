@@ -70,6 +70,24 @@
                 <USwitch v-model="expanded" label="Expandir tudo" data-testid="expand-all" />
               </div>
 
+              <section v-if="focus.length" data-testid="focus">
+                <h2 class="mb-2 flex items-center gap-1 text-sm font-semibold text-highlighted">
+                  <UIcon name="i-lucide-pin" class="size-4 shrink-0 text-primary" />
+                  Foco
+                </h2>
+                <ul class="space-y-2">
+                  <DealActivityCard
+                    v-for="activity in focus"
+                    :key="activity.id"
+                    :activity="activity"
+                    :expanded="expanded"
+                    @open="editActivity"
+                    @toggle-done="toggleDone"
+                    @toggle-pin="togglePin"
+                  />
+                </ul>
+              </section>
+
               <CollapsibleSection title="Atividades" :count="openActivities.length" data-testid="open-activities">
                 <p v-if="!openActivities.length" class="text-sm text-muted">
                   Nenhuma atividade aberta.
@@ -82,6 +100,7 @@
                     :expanded="expanded"
                     @open="editActivity"
                     @toggle-done="toggleDone"
+                    @toggle-pin="togglePin"
                   />
                 </ul>
               </CollapsibleSection>
@@ -98,6 +117,7 @@
                     :expanded="expanded"
                     @open="editActivity"
                     @toggle-done="toggleDone"
+                    @toggle-pin="togglePin"
                   />
                 </ul>
               </CollapsibleSection>
@@ -216,6 +236,8 @@ const expanded = ref(false)
 const openActivities = computed(() => activities.value.filter(a => !a.done))
 // Latest first: the API lists by due date.
 const history = computed(() => activities.value.filter(a => a.done).reverse())
+// Pinned ones also stay in their own list; the latest pinned on top.
+const focus = computed(() => activities.value.filter(a => a.pinned_at).sort((a, b) => b.pinned_at!.localeCompare(a.pinned_at!)))
 
 const activityOpen = ref(false)
 const editing = ref<Activity | null>(null)
@@ -223,6 +245,20 @@ const editing = ref<Activity | null>(null)
 function editActivity(activity: Activity | null) {
   editing.value = activity
   activityOpen.value = true
+}
+
+async function togglePin(activity: Activity) {
+  if (!company.value) return
+  try {
+    await api.request(`/companies/${company.value.id}/activities/${activity.id}`, {
+      method: 'PATCH',
+      body: { pinned: !activity.pinned_at }
+    })
+    await refreshActivities()
+  }
+  catch (err) {
+    toast.add({ title: 'Não foi possível fixar a atividade', description: apiErrorMessage(err), color: 'error' })
+  }
 }
 
 async function toggleDone(activity: Activity) {
