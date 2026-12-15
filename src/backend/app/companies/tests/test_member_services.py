@@ -193,6 +193,19 @@ class TestMembershipLimits:
         other.refresh_from_db()
         assert other.role == Role.OWNER
 
+    def test_transfer_refused_when_owner_belongs_to_another_company(self, team, other):
+        services.add_member(actor=other, email=team["owner"].user.email, role=Role.MEMBER)
+        with pytest.raises(Conflict, match="Leave it before transferring ownership"):
+            services.transfer_ownership(actor=team["owner"], target=team["admin"])
+        team["owner"].refresh_from_db()
+        team["admin"].refresh_from_db()
+        assert (team["owner"].role, team["admin"].role) == (Role.OWNER, Role.ADMIN)
+
+    def test_transfer_allowed_when_owner_other_company_is_inactive(self, team, other):
+        services.add_member(actor=other, email=team["owner"].user.email, role=Role.MEMBER)
+        services.set_company_active(other.company, active=False)
+        assert services.transfer_ownership(actor=team["owner"], target=team["admin"]).is_owner
+
     def test_transfer_allowed_when_target_other_company_is_inactive(self, team, other):
         added = services.add_member(actor=other, email=team["owner"].user.email, role=Role.ADMIN)
         services.set_company_active(team["owner"].company, active=False)

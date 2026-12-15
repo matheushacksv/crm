@@ -260,3 +260,18 @@ class TestMembershipLimits:
         )
         assert response.status_code == 409
         assert response.json() == {"detail": "This user already owns another company."}
+
+    def test_owner_member_of_another_company_cannot_transfer(
+        self, as_, team, company, make_membership
+    ):
+        make_membership(team["owner"].user, Company.objects.create(name="Globex"), Role.MEMBER)
+        response = as_("owner").post(
+            transfer_url(company),
+            {"user_id": team["admin"].user_id},
+            content_type="application/json",
+        )
+        assert response.status_code == 409
+        assert response.json() == {
+            "detail": "You already belong to another company. "
+            "Leave it before transferring ownership."
+        }
