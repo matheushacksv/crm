@@ -100,6 +100,7 @@ dependencies = [
     { name = "django-ninja" },
     { name = "django-ninja-extra" },
     { name = "django-ninja-jwt" },
+    { name = "django-pghistory" },
     { name = "gunicorn" },
     { name = "psycopg", extra = ["binary"] },
     { name = "python-decouple" },
@@ -122,6 +123,7 @@ requires-dist = [
     { name = "django-ninja", specifier = ">=1.7.3,<1.8" },
     { name = "django-ninja-extra", specifier = ">=0.31.7" },
     { name = "django-ninja-jwt", specifier = ">=5.4.5" },
+    { name = "django-pghistory", specifier = ">=3.9.2" },
     { name = "gunicorn", specifier = ">=23.0.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "python-decouple", specifier = ">=3.8" },
@@ -459,6 +461,31 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/84/08/93f38595abdafb58d247abfd5cfcdaaeebac8d6012665e2b570dcfc6fe9b/django_ninja_jwt-5.4.5.tar.gz", hash = "sha256:8985db1dedca901c2dc87a4406f451853453b9b225ecb779ca7611599f416899", size = 40348, upload-time = "2026-07-21T08:49:28.057Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/2f/7dc1b2e8819d2ff13d499ebe2cd8778fbc05c18a2ad9897ae77bb491699c/django_ninja_jwt-5.4.5-py3-none-any.whl", hash = "sha256:25362551e26001f16f6dc483e92ce211a0764130ee058d397fdb119767e8454b", size = 88887, upload-time = "2026-07-21T08:49:27.056Z" },
+]
+
+[[package]]
+name = "django-pghistory"
+version = "3.9.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+    { name = "django-pgtrigger" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9e/7e/594930ce9cc8ddd9a586ef126f745d9516e307ef48a35a8566da54ca53e8/django_pghistory-3.9.2.tar.gz", hash = "sha256:1d07b75b61501a209330e7fb43fad2b2482f7f0399a36fa91aa7600a03025921", size = 31401, upload-time = "2026-02-17T16:08:21.304Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e9/5f/58a0551e951e4b67063e35d3393aeaab2f77bca24b0706ffcd977474e34c/django_pghistory-3.9.2-py3-none-any.whl", hash = "sha256:1623633af429837567dd11469823b9bb3c3f908cc117d60f097d23f3f0622fa2", size = 39929, upload-time = "2026-02-17T16:08:19.894Z" },
+]
+
+[[package]]
+name = "django-pgtrigger"
+version = "4.17.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/45/3d/ea55015e2e2a8e2230c6a056768512a9660573f8926f87671f166d455936/django_pgtrigger-4.17.0.tar.gz", hash = "sha256:55d297a756b5b6a8e0c533d3323fda1589c699e7d14aa3fff7fa7d774c46363c", size = 32200, upload-time = "2025-12-04T15:46:06.587Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/91/47/13c0c23c134cd0f0b0addfbc3ef1477f90d891184d21689f9074b794b00c/django_pgtrigger-4.17.0-py3-none-any.whl", hash = "sha256:06048cdeb57e20987fd0bf7dd673512a1413a08868eea248d70dbb970e967175", size = 36326, upload-time = "2025-12-04T15:46:05.427Z" },
 ]
 
 [[package]]
