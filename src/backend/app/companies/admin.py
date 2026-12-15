@@ -5,6 +5,7 @@ from django.db.models import Count, OuterRef, Subquery
 from django.forms.models import BaseInlineFormSet
 
 from app.activities.services import create_default_activity_types
+from app.common.exceptions import Conflict
 from app.companies import services
 from app.companies.models import Company, Membership, Role
 from app.deals.services import create_default_lost_reasons
@@ -26,10 +27,29 @@ def _owner_was_changed(form) -> bool:
     return bool(form.cleaned_data.get("DELETE")) or form.cleaned_data.get("role") != Role.OWNER
 
 
+class MembershipRulesForm(forms.ModelForm):
+    """Enforces the per-user company limits (see `services.ensure_membership_allowed`)."""
+
+    def clean(self):
+        cleaned = super().clean() or {}
+        if cleaned.get("DELETE") or (self.instance.pk and not self.has_changed()):
+            return cleaned
+        user_id = cleaned["user"].pk if cleaned.get("user") else self.instance.user_id
+        company_id = cleaned["company"].pk if cleaned.get("company") else self.instance.company_id
+        # company_id is None on the company add page (unsaved parent): nothing to exclude.
+        if self.errors or user_id is None or not cleaned.get("role"):
+            return cleaned  # a field error is already reported
+        try:
+            services.ensure_membership_allowed(user_id, company_id, cleaned["role"])
+        except Conflict as exc:
+            raise ValidationError(exc.detail) from exc
+        return cleaned
+
+
 # ---------- Company page: memberships inline (ownership is transferred here) ----------
 
 
-class CompanyMembershipForm(forms.ModelForm):
+class CompanyMembershipForm(MembershipRulesForm):
     class Meta:
         model = Membership
         fields = ("user", "role")
@@ -135,17 +155,23 @@ class CompanyAdmin(admin.ModelAdmin):
 # ---------- Membership: standalone page and user-page inline ----------
 
 
-class MembershipForm(forms.ModelForm):
+class MembershipForm(MembershipRulesForm):
     class Meta:
         model = Membership
         fields = ("user", "company", "role")
 
     def clean(self):
-        cleaned = super().clean() or {}
+        cleaned = super().clean()
         was_owner = self.instance.pk and self.initial.get("role") == Role.OWNER
         if was_owner and cleaned.get("role") != Role.OWNER:
             raise ValidationError(OWNER_LOCKED)
         return cleaned
+
+
+class UserMembershipForm(MembershipRulesForm):
+    class Meta:
+        model = Membership
+        fields = ("company", "role")
 
 
 class UserMembershipFormSet(BaseInlineFormSet):
@@ -159,6 +185,7 @@ class UserMembershipFormSet(BaseInlineFormSet):
 
 class UserMembershipInline(admin.TabularInline):
     model = Membership
+    form = UserMembershipForm
     formset = UserMembershipFormSet
     fields = ("company", "role", "created_at")
     readonly_fields = ("created_at",)
