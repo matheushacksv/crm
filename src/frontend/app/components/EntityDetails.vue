@@ -1,4 +1,4 @@
-<!-- The left card of a person/corporation page: tags, labelled rows (optionally links), phones and e-mails. -->
+<!-- The left card of a person/corporation/deal page: tags, labelled rows (optionally links), phones and e-mails (when given). -->
 <template>
   <UCard>
     <div class="space-y-4">
@@ -28,7 +28,7 @@
           </dd>
         </div>
 
-        <div>
+        <div v-if="phones">
           <dt class="text-xs text-muted">
             Telefones
           </dt>
@@ -41,7 +41,7 @@
           </dd>
         </div>
 
-        <div>
+        <div v-if="emails">
           <dt class="text-xs text-muted">
             E-mails
           </dt>
@@ -72,7 +72,7 @@ export interface DetailRow {
 defineProps<{
   tags: { id: number, name: string, color: string }[]
   rows: DetailRow[]
-  phones: Phone[]
-  emails: Email[]
+  phones?: Phone[]
+  emails?: Email[]
 }>()
 </script>

@@ -26,9 +26,13 @@ const DEAL = {
   status: 'open',
   pipeline_id: 7,
   stage_id: 2,
+  lost_reason: '',
+  person_id: 3,
   person_name: 'Ana Lima',
+  corporation_id: 4,
   corporation_name: 'Acme SA',
   owner_name: 'Bia',
+  tags: [{ id: 1, name: 'Quente', color: '#ef4444' }],
   created_at: '2026-12-10T12:00:00Z'
 }
 
@@ -40,6 +44,10 @@ function activity(id: number, overrides: Record<string, unknown> = {}) {
     due_date: '2026-12-01',
     due_time: null,
     priority: '',
+    duration: null,
+    location: '',
+    participants: [] as { id: number, name: string }[],
+    note: '',
     owner_name: 'Bia',
     done: false,
     ...overrides
@@ -48,12 +56,15 @@ function activity(id: number, overrides: Record<string, unknown> = {}) {
 
 let ACTIVITIES: ReturnType<typeof activity>[] = []
 
-function mockApi(patch = vi.fn((_url: string, opts: { body: { stage_id: number } }) => ({ ...DEAL, stage_id: opts.body.stage_id }))) {
+function mockApi(
+  patch = vi.fn((_url: string, opts: { body: { stage_id: number } }) => ({ ...DEAL, stage_id: opts.body.stage_id })),
+  deal: Record<string, unknown> = DEAL
+) {
   request.mockImplementation((url: string, opts?: { method?: string, body: { stage_id: number } }) => {
     if (url.startsWith('/companies/c1/activities/') && opts?.method === 'PATCH') return {}
     if (opts?.method === 'PATCH') return patch(url, opts)
     if (url === '/companies/c1/activities') return { count: ACTIVITIES.length, next: null, previous: null, results: ACTIVITIES }
-    if (url === '/companies/c1/deals/5') return DEAL
+    if (url === '/companies/c1/deals/5') return deal
     if (url === '/companies/c1/pipelines/7') return PIPELINE
     throw new Error(`unexpected ${url}`)
   })
@@ -79,15 +90,31 @@ describe('deal page', () => {
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
   })
 
-  it('shows the deal details and its pipeline stages, marking the current one', async () => {
+  it('shows the deal details', async () => {
     mockApi()
 
     const wrapper = await mountDeal()
 
     const text = wrapper.text()
-    for (const part of ['Vendas', 'R$ 15.000,00', 'Aberto', 'Acme SA', 'Ana Lima', 'Bia', '10/12/2026']) {
+    for (const part of ['Vendas · Proposta', 'R$ 15.000,00', 'Aberto', 'Bia', '10/12/2026', 'Quente']) {
       expect(text).toContain(part)
     }
+    expect(text).not.toContain('Motivo da perda')
+    const links = wrapper.find('[data-testid="deal-details"]').findAll('a')
+    expect(links.map(a => [a.text(), a.attributes('href')])).toEqual([['Acme SA', '/corporations/4'], ['Ana Lima', '/people/3']])
+  })
+
+  it('shows why a lost deal was lost', async () => {
+    mockApi(undefined, { ...DEAL, status: 'lost', lost_reason: 'Preço' })
+
+    const wrapper = await mountDeal()
+
+    expect(wrapper.find('[data-testid="deal-details"]').text()).toContain('Motivo da perdaPreço')
+  })
+
+  it('marks the current stage', async () => {
+    mockApi()
+    const wrapper = await mountDeal()
     const buttons = stageButtons(wrapper)
     expect(buttons.map(b => b.text())).toEqual(['Qualificação', 'Proposta', 'Fechamento'])
     expect(buttons.map(b => b.attributes('aria-current'))).toEqual([undefined, 'step', undefined])
@@ -134,24 +161,59 @@ describe('deal page activities', () => {
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
   })
 
-  it('loads the deal activities, split into pending and completed', async () => {
+  it('lists the open activities, then the history latest first', async () => {
     ACTIVITIES = [
-      activity(1, { subject: 'Ligar', priority: 'high' }),
-      activity(2, { subject: 'Enviar proposta', done: true })
+      activity(1, { subject: 'Demo', done: true, due_date: '2026-11-01' }),
+      activity(2, { subject: 'Ligar', priority: 'high' }),
+      activity(3, { subject: 'Proposta', done: true, due_date: '2026-11-20' })
     ]
     mockApi()
 
     const wrapper = await mountDeal()
 
     expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: '5', page_size: 100 } })
-    const section = wrapper.find('[data-testid="activities"]')
-    expect(section.findAll('h3').map(h => h.text())).toEqual(['Pendentes', 'Concluídas'])
-    const rows = section.findAll('[data-testid="activity-row"]')
-    expect(rows.map(r => r.text())).toEqual([expect.stringContaining('Ligar'), expect.stringContaining('Enviar proposta')])
-    expect(rows[0]!.text()).toContain('Alta')
-    // 2026-12-01 is in the past: the pending one is overdue (red), the completed one is muted.
-    expect(rows[0]!.find('[data-testid="activity-due"]').classes()).toContain('text-error')
-    expect(rows[1]!.find('[data-testid="activity-due"]').classes()).toContain('text-muted')
+    const subjects = (testid: string) => wrapper.find(`[data-testid="${testid}"]`).findAll('[data-testid="activity-open"]').map(b => b.text())
+    expect(subjects('open-activities')).toEqual(['Ligar'])
+    expect(subjects('history')).toEqual(['Proposta', 'Demo'])
+    const toggles = wrapper.findAll('[data-testid="section-toggle"]').map(t => t.text().replace(/\s+/g, ' '))
+    expect(toggles).toEqual(['Atividades 1', 'Histórico 2'])
+    const row = wrapper.find('[data-testid="open-activities"] [data-testid="activity-row"]')
+    expect(row.text()).toContain('Alta')
+    // 2026-12-01 is in the past: the open one is overdue (red), the done ones are muted.
+    expect(row.find('[data-testid="activity-due"]').classes()).toContain('text-error')
+    expect(wrapper.find('[data-testid="history"] [data-testid="activity-due"]').classes()).toContain('text-muted')
+  })
+
+  it('folds a section from its title', async () => {
+    ACTIVITIES = [activity(1, { subject: 'Ligar' })]
+    mockApi()
+    const wrapper = await mountDeal()
+    const toggle = wrapper.find('[data-testid="open-activities"] [data-testid="section-toggle"]')
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[data-testid="open-activities"] > div').attributes('style')).toContain('display: none')
+    expect(wrapper.find('[data-testid="history"] [data-testid="section-toggle"]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('shows every card\'s details while "Expandir tudo" is on', async () => {
+    ACTIVITIES = [
+      activity(1, { duration: 30, location: 'Sala 2', participants: [{ id: 9, name: 'Caio' }], note: 'Levar contrato' }),
+      activity(2, { done: true, note: 'Feito' }),
+      activity(3)
+    ]
+    mockApi()
+    const wrapper = await mountDeal()
+    expect(wrapper.findAll('[data-testid="activity-details"]')).toHaveLength(0)
+
+    await wrapper.find('button[data-testid="expand-all"], [data-testid="expand-all"] button').trigger('click')
+
+    const details = wrapper.findAll('[data-testid="activity-details"]').map(d => d.text())
+    expect(details).toEqual([
+      expect.stringMatching(/Duração30 min.*LocalSala 2.*ParticipantesCaio.*NotaLevar contrato/),
+      'NotaFeito'
+    ])
   })
 
   it('says when there is no activity', async () => {
@@ -159,7 +221,9 @@ describe('deal page activities', () => {
 
     const wrapper = await mountDeal()
 
-    expect(wrapper.find('[data-testid="activities"]').text()).toContain('Nenhuma atividade ainda.')
+    const text = wrapper.find('[data-testid="activities"]').text()
+    expect(text).toContain('Nenhuma atividade aberta.')
+    expect(text).toContain('Nada no histórico ainda.')
   })
 
   it('completes an activity from its checkbox and reloads the list', async () => {
@@ -172,7 +236,7 @@ describe('deal page activities', () => {
     await flushPromises()
 
     expect(request).toHaveBeenCalledWith('/companies/c1/activities/1', { method: 'PATCH', body: { done: true } })
-    expect(wrapper.find('[data-testid="activities"] h3').text()).toBe('Concluídas')
+    expect(wrapper.find('[data-testid="history"] [data-testid="activity-open"]').text()).toBe('Atividade 1')
   })
 
   it('warns when completing fails', async () => {

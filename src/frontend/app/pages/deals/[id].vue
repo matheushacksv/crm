@@ -32,7 +32,7 @@
 
       <USkeleton v-else-if="status === 'pending'" class="h-40 w-full" />
 
-      <template v-else-if="data">
+      <div v-else-if="data" class="space-y-4">
         <section class="space-y-2">
           <p class="text-xs text-muted">
             {{ data.pipeline.name }}
@@ -54,86 +54,56 @@
           </nav>
         </section>
 
-        <UCard>
-          <dl class="grid gap-4 sm:grid-cols-2">
-            <div v-for="row in details" :key="row.label">
-              <dt class="text-xs text-muted">
-                {{ row.label }}
-              </dt>
-              <dd class="text-sm text-highlighted">
-                {{ row.value || '—' }}
-              </dd>
-            </div>
-          </dl>
-        </UCard>
+        <div class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+          <EntityDetails :tags="data.deal.tags" :rows="details" data-testid="deal-details" />
 
-        <UCard data-testid="activities">
-          <template #header>
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="font-semibold text-highlighted">
-                Atividades
-              </h2>
-              <UButton
-                label="Agendar atividade"
-                icon="i-lucide-plus"
-                size="sm"
-                data-testid="new-activity"
-                @click="editActivity(null)"
-              />
-            </div>
-          </template>
-
-          <p v-if="!activities?.length" class="text-sm text-muted">
-            Nenhuma atividade ainda.
-          </p>
-
-          <section v-for="group in activityGroups" :key="group.label" class="not-first:mt-4">
-            <h3 class="text-xs font-medium text-muted">
-              {{ group.label }}
-            </h3>
-            <ul class="divide-y divide-default">
-              <li
-                v-for="activity in group.items"
-                :key="activity.id"
-                class="flex items-center gap-3 py-2"
-                data-testid="activity-row"
-              >
-                <UCheckbox
-                  :model-value="activity.done"
-                  :aria-label="activity.done ? 'Reabrir atividade' : 'Concluir atividade'"
-                  data-testid="activity-done"
-                  @update:model-value="toggleDone(activity)"
-                />
-                <UIcon :name="activityIcon(activity.type.icon)" :title="activity.type.name" class="size-4 shrink-0 text-muted" />
-                <button
-                  type="button"
-                  class="min-w-0 flex-1 truncate text-start text-sm hover:underline"
-                  :class="activity.done ? 'text-muted line-through' : 'text-highlighted'"
-                  @click="editActivity(activity)"
-                >
-                  {{ activity.subject }}
-                </button>
-                <UBadge
-                  v-if="activity.priority"
-                  :label="PRIORITY_LABELS[activity.priority]"
-                  :color="activity.priority === 'high' ? 'error' : 'neutral'"
-                  variant="subtle"
+          <UCard data-testid="activities">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <UButton
+                  label="Atividade"
+                  icon="i-lucide-plus"
                   size="sm"
+                  data-testid="new-activity"
+                  @click="editActivity(null)"
                 />
-                <span v-if="activity.owner_name" class="hidden truncate text-xs text-muted sm:inline">
-                  {{ activity.owner_name }}
-                </span>
-                <span
-                  class="shrink-0 text-xs"
-                  :class="activity.done ? 'text-muted' : DUE_CLASSES[dueStatus(activity.due_date, activity.due_time)]"
-                  data-testid="activity-due"
-                >
-                  {{ formatDue(activity.due_date, activity.due_time) }}
-                </span>
-              </li>
-            </ul>
-          </section>
-        </UCard>
+                <USwitch v-model="expanded" label="Expandir tudo" data-testid="expand-all" />
+              </div>
+
+              <CollapsibleSection title="Atividades" :count="openActivities.length" data-testid="open-activities">
+                <p v-if="!openActivities.length" class="text-sm text-muted">
+                  Nenhuma atividade aberta.
+                </p>
+                <ul class="space-y-2">
+                  <DealActivityCard
+                    v-for="activity in openActivities"
+                    :key="activity.id"
+                    :activity="activity"
+                    :expanded="expanded"
+                    @open="editActivity"
+                    @toggle-done="toggleDone"
+                  />
+                </ul>
+              </CollapsibleSection>
+
+              <CollapsibleSection title="Histórico" :count="history.length" data-testid="history">
+                <p v-if="!history.length" class="text-sm text-muted">
+                  Nada no histórico ainda.
+                </p>
+                <ul class="space-y-2">
+                  <DealActivityCard
+                    v-for="activity in history"
+                    :key="activity.id"
+                    :activity="activity"
+                    :expanded="expanded"
+                    @open="editActivity"
+                    @toggle-done="toggleDone"
+                  />
+                </ul>
+              </CollapsibleSection>
+            </div>
+          </UCard>
+        </div>
 
         <ActivityModal
           v-model:open="activityOpen"
@@ -143,12 +113,13 @@
           @saved="refreshActivities()"
           @deleted="refreshActivities()"
         />
-      </template>
+      </div>
     </template>
   </UDashboardPanel>
 </template>
 
 <script setup lang="ts">
+import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { Activity } from '~/utils/activities'
 
 interface Stage {
@@ -170,10 +141,14 @@ interface Deal {
   status: 'open' | 'won' | 'lost'
   pipeline_id: number
   stage_id: number
+  lost_reason: string
+  person_id: number | null
   person_name: string | null
+  corporation_id: number | null
   corporation_name: string | null
   owner_id: number | null
   owner_name: string | null
+  tags: { id: number, name: string, color: string }[]
   created_at: string
 }
 
@@ -203,16 +178,18 @@ const { data, status, error } = await useAsyncData(
 
 useHead({ title: () => `${data.value?.deal.name ?? 'Negócio'} | CRM` })
 
-const details = computed(() => {
-  const deal = data.value?.deal
-  if (!deal) return []
+const details = computed((): DetailRow[] => {
+  if (!data.value) return []
+  const { deal, pipeline } = data.value
   return [
     { label: 'Valor', value: formatMoney(deal.value) },
     { label: 'Status', value: STATUS_LABELS[deal.status] },
-    { label: 'Empresa', value: deal.corporation_name },
-    { label: 'Pessoa', value: deal.person_name },
-    { label: 'Proprietário', value: deal.owner_name },
-    { label: 'Criado em', value: new Date(deal.created_at).toLocaleDateString('pt-BR') }
+    ...(deal.status === 'lost' && deal.lost_reason ? [{ label: 'Motivo da perda', value: deal.lost_reason }] : []),
+    { label: 'Etapa', value: `${pipeline.name} · ${pipeline.stages.find(s => s.id === deal.stage_id)?.name ?? '—'}` },
+    { label: 'Empresa', value: deal.corporation_name, to: `/corporations/${deal.corporation_id}` },
+    { label: 'Pessoa', value: deal.person_name, to: `/people/${deal.person_id}` },
+    { label: 'Responsável', value: deal.owner_name },
+    { label: 'Criado em', value: formatDate(deal.created_at) }
   ]
 })
 
@@ -234,10 +211,11 @@ const { data: activities, refresh: refreshActivities } = useAsyncData(
   { watch: [company], default: () => [] }
 )
 
-const activityGroups = computed(() => [
-  { label: 'Pendentes', items: activities.value.filter(a => !a.done) },
-  { label: 'Concluídas', items: activities.value.filter(a => a.done) }
-].filter(group => group.items.length))
+// Every card shows its details when on; the sections fold on their own.
+const expanded = ref(false)
+const openActivities = computed(() => activities.value.filter(a => !a.done))
+// Latest first: the API lists by due date.
+const history = computed(() => activities.value.filter(a => a.done).reverse())
 
 const activityOpen = ref(false)
 const editing = ref<Activity | null>(null)
