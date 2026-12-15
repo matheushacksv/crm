@@ -7,7 +7,7 @@ from pydantic import StringConstraints, model_validator
 from app.common.filters import TenantFilter
 from app.tags.models import TagEntity
 
-TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 TagColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
 
 

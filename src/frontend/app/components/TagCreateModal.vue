@@ -20,7 +20,7 @@
         />
 
         <UFormField label="Nome" name="name" required>
-          <UInput v-model="state.name" placeholder="Ex.: Indicação" autofocus class="w-full" />
+          <UInput v-model="state.name" placeholder="Ex.: Indicação" :maxlength="30" autofocus class="w-full" />
         </UFormField>
 
         <UFormField label="Cor" name="color">
@@ -92,7 +92,7 @@ const errorMessage = ref('')
 // Every open starts clean, with the name typed in the tag menu (if any).
 watch(open, (isOpen) => {
   if (!isOpen) return
-  Object.assign(state, { name: props.name?.trim() ?? '', color: COLORS[0]!.value })
+  Object.assign(state, { name: props.name?.trim().slice(0, 30) ?? '', color: COLORS[0]!.value })
   errorMessage.value = ''
 }, { immediate: true })
 

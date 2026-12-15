@@ -110,12 +110,16 @@ class TestCreate:
         response = as_("member").post(list_url(company), {"name": "Hot"}, content_type=JSON)
         assert response.json()["color"] == "#808080"
 
+    def test_name_max_length(self, as_, company):
+        response = as_("owner").post(list_url(company), {"name": "x" * 30}, content_type=JSON)
+        assert response.status_code == 201
+
     @pytest.mark.parametrize(
         "payload",
         [
             {"name": "  "},
             {},
-            {"name": "x" * 51},
+            {"name": "x" * 31},
             {"name": "x", "color": "red"},
             {"name": "x", "color": "#12345"},
         ],
@@ -144,7 +148,8 @@ class TestDetailUpdateDelete:
         assert (response.json()["name"], response.json()["color"]) == ("VIP", "#00FF00")
 
     @pytest.mark.parametrize(
-        "payload", [{"name": None}, {"color": None}, {"name": ""}, {"color": "bad"}]
+        "payload",
+        [{"name": None}, {"color": None}, {"name": ""}, {"name": "x" * 31}, {"color": "bad"}],
     )
     def test_update_invalid(self, as_, company, tag, payload):
         response = as_("owner").patch(detail_url(company, tag), payload, content_type=JSON)
