@@ -3,9 +3,15 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginPage from '~/pages/login.vue'
 
-const { login, navigate } = vi.hoisted(() => ({ login: vi.fn(), navigate: vi.fn() }))
+const { login, navigate, loadCompany, companies } = vi.hoisted(() => ({
+  login: vi.fn(),
+  navigate: vi.fn(),
+  loadCompany: vi.fn(),
+  companies: { value: [] as { id: string }[] }
+}))
 
 mockNuxtImport('useAuth', () => () => ({ login }))
+mockNuxtImport('useCompany', () => () => ({ companies, loadCompany }))
 mockNuxtImport('navigateTo', () => navigate)
 mockNuxtImport('useRoute', () => () => ({ query: { redirect: '/deals' } }))
 
@@ -24,6 +30,8 @@ describe('login page', () => {
   beforeEach(() => {
     login.mockReset()
     navigate.mockReset()
+    loadCompany.mockReset().mockResolvedValue(null)
+    companies.value = [{ id: 'c1' }]
   })
 
   it('validates required fields and e-mail format without calling the API', async () => {
@@ -66,5 +74,26 @@ describe('login page', () => {
     expect(login).toHaveBeenCalledWith('ana@example.com', 'secret')
     expect(navigate).toHaveBeenCalledWith('/deals')
     expect(wrapper.find('[data-testid="login-error"]').exists()).toBe(false)
+  })
+
+  it('asks which company to enter when the user has several', async () => {
+    login.mockResolvedValue(undefined)
+    companies.value = [{ id: 'c1' }, { id: 'c2' }]
+    const wrapper = await mountSuspended(LoginPage)
+
+    await submit(wrapper, 'ana@example.com', 'secret')
+
+    expect(navigate).toHaveBeenCalledWith({ path: '/select-company', query: { redirect: '/deals' } })
+  })
+
+  it('still goes in when the companies fail to load', async () => {
+    login.mockResolvedValue(undefined)
+    loadCompany.mockRejectedValue(new Error('boom'))
+    companies.value = []
+    const wrapper = await mountSuspended(LoginPage)
+
+    await submit(wrapper, 'ana@example.com', 'secret')
+
+    expect(navigate).toHaveBeenCalledWith('/deals')
   })
 })

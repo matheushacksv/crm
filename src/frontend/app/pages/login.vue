@@ -81,6 +81,7 @@ useHead({ title: 'Entrar | CRM', bodyAttrs: { class: 'bg-[#050505] overflow-hidd
 
 const route = useRoute()
 const { login } = useAuth()
+const { companies, loadCompany } = useCompany()
 
 const state = reactive({ email: '', password: '' })
 const loading = ref(false)
@@ -107,7 +108,11 @@ async function onSubmit() {
   errorMessage.value = ''
   try {
     await login(state.email.trim(), state.password)
-    await navigateTo(safeRedirect(route.query.redirect))
+    const target = safeRedirect(route.query.redirect)
+    // On failure the auth middleware retries, and pages show their own state.
+    await loadCompany().catch(() => null)
+    // Users in several companies pick one first; with a single one they go straight in.
+    await navigateTo(companies.value.length > 1 ? { path: '/select-company', query: { redirect: target } } : target)
   }
   catch (error) {
     errorMessage.value = apiErrorStatus(error) === 401
