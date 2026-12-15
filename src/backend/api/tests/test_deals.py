@@ -540,3 +540,10 @@ class TestStageHistory:
     def test_other_tenant_and_stranger_get_404(self, as_, stranger, company, other_tenant, deal):
         assert as_("owner").get(self.url(company, other_tenant["deal"])).status_code == 404
         assert stranger.get(self.url(company, deal)).status_code == 404
+
+
+def test_changing_the_owner_moves_the_person_too(as_, team, company, deal, person):
+    response = patch(as_("admin"), company, deal, {"owner_id": team["member"].user_id})
+
+    assert response.status_code == 200
+    assert person.__class__.all_objects.get(pk=person.pk).owner_id == team["member"].user_id
