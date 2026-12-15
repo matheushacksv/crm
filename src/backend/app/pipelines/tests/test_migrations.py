@@ -28,7 +28,7 @@ def test_seeds_only_companies_without_a_live_pipeline(company):
     seeded = Company.objects.create(name="Has one")
     services.create_default_pipeline(seeded)
     dead = Company.objects.create(name="Only a deleted one")
-    services.soft_delete_pipeline(services.create_default_pipeline(dead))
+    services.create_default_pipeline(dead).soft_delete()
 
     migration.seed_default_pipelines(apps, None)
 

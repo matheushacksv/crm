@@ -7,6 +7,13 @@ from app.pipelines.models import Pipeline, Stage
 
 pytestmark = pytest.mark.django_db
 
+
+@pytest.fixture
+def spare(team):
+    """A second pipeline, so tests can delete `pipeline` (the last one can't go)."""
+    return services.create_pipeline(actor=team["owner"], name="Spare", stages=["A"])
+
+
 MANAGERS = ["owner", "admin"]
 ALL_ROLES = ["owner", "admin", "member"]
 
@@ -68,7 +75,7 @@ class TestCreatePipeline:
             services.create_pipeline(actor=outsider, name="Sales", stages=["S"]).pk != pipeline.pk
         )
 
-    def test_name_is_reusable_after_delete(self, team, pipeline):
+    def test_name_is_reusable_after_delete(self, team, pipeline, spare):
         services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
         assert services.create_pipeline(actor=team["owner"], name="Sales", stages=["S"])
 
@@ -96,9 +103,9 @@ class TestReadPipelines:
         with pytest.raises(NotFound):
             services.get_pipeline(outsider, pipeline.pk)
 
-    def test_deleted_is_hidden(self, team, pipeline):
+    def test_deleted_is_hidden(self, team, pipeline, spare):
         services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
-        assert not services.list_pipelines(team["owner"]).exists()
+        assert list(services.list_pipelines(team["owner"])) == [spare]
         with pytest.raises(NotFound):
             services.get_pipeline(team["owner"], pipeline.pk)
 
@@ -137,7 +144,7 @@ class TestUpdatePipeline:
         with pytest.raises(NotFound):
             services.update_pipeline(actor=outsider, pipeline_id=pipeline.pk, name="Hack")
 
-    def test_deleted_is_not_found(self, team, pipeline):
+    def test_deleted_is_not_found(self, team, pipeline, spare):
         services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
         with pytest.raises(NotFound):
             services.update_pipeline(actor=team["owner"], pipeline_id=pipeline.pk, name="X")
@@ -145,10 +152,10 @@ class TestUpdatePipeline:
 
 class TestDeletePipeline:
     @pytest.mark.parametrize("role", MANAGERS)
-    def test_allowed_soft_deletes_stages_too(self, team, pipeline, role):
+    def test_allowed_soft_deletes_stages_too(self, team, pipeline, role, spare):
         services.delete_pipeline(actor=team[role], pipeline_id=pipeline.pk)
-        assert not Pipeline.objects.exists()
-        assert not Stage.objects.exists()
+        assert list(Pipeline.objects.all()) == [spare]
+        assert list(Stage.objects.all()) == list(spare.stages.all())
         assert Pipeline.all_objects.filter(pk=pipeline.pk).exists()
         assert Stage.all_objects.filter(pipeline=pipeline).count() == 3
 
@@ -162,7 +169,7 @@ class TestDeletePipeline:
             services.delete_pipeline(actor=outsider, pipeline_id=pipeline.pk)
         assert Pipeline.objects.filter(pk=pipeline.pk).exists()
 
-    def test_twice_is_not_found(self, team, pipeline):
+    def test_twice_is_not_found(self, team, pipeline, spare):
         services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
         with pytest.raises(NotFound):
             services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
@@ -191,7 +198,7 @@ class TestReadStages:
             services.get_stage(team["owner"], pipeline.pk, stages[0].pk)
         assert len(services.list_stages(team["owner"], pipeline.pk)) == 2
 
-    def test_deleted_pipeline_stages_not_found(self, team, pipeline):
+    def test_deleted_pipeline_stages_not_found(self, team, pipeline, spare):
         services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
         with pytest.raises(NotFound):
             services.list_stages(team["owner"], pipeline.pk)
@@ -256,7 +263,7 @@ class TestCreateStage:
         with pytest.raises(NotFound):
             services.create_stage(actor=outsider, pipeline_id=pipeline.pk, name="X")
 
-    def test_deleted_pipeline_is_not_found(self, team, pipeline):
+    def test_deleted_pipeline_is_not_found(self, team, pipeline, spare):
         services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
         with pytest.raises(NotFound):
             services.create_stage(actor=team["owner"], pipeline_id=pipeline.pk, name="X")
@@ -396,7 +403,7 @@ class TestReorderStages:
 
 
 class TestStaffServices:
-    def test_soft_delete_pipeline_shares_one_timestamp(self, pipeline, stages):
+    def test_soft_delete_pipeline_shares_one_timestamp(self, pipeline, stages, spare):
         services.soft_delete_pipeline(pipeline)
         stamps = set(
             Stage.all_objects.filter(pipeline=pipeline).values_list("deleted_at", flat=True)
@@ -404,7 +411,9 @@ class TestStaffServices:
         assert stamps == {pipeline.deleted_at}
         assert Pipeline.all_objects.get(pk=pipeline.pk).deleted_at == pipeline.deleted_at
 
-    def test_restore_pipeline_only_restores_stages_deleted_with_it(self, team, pipeline, stages):
+    def test_restore_pipeline_only_restores_stages_deleted_with_it(
+        self, team, pipeline, stages, spare
+    ):
         services.delete_stage(actor=team["owner"], pipeline_id=pipeline.pk, stage_id=stages[0].pk)
         services.soft_delete_pipeline(pipeline)
         services.restore_pipeline(pipeline)
@@ -417,7 +426,7 @@ class TestStaffServices:
         services.restore_pipeline(pipeline)
         assert Pipeline.objects.filter(pk=pipeline.pk).exists()
 
-    def test_restore_pipeline_name_conflict(self, team, pipeline):
+    def test_restore_pipeline_name_conflict(self, team, pipeline, spare):
         services.soft_delete_pipeline(pipeline)
         services.create_pipeline(actor=team["owner"], name="Sales", stages=["S"])
         with pytest.raises(Conflict, match="already exists"):
@@ -438,7 +447,7 @@ class TestStaffServices:
         assert positions(pipeline) == [0, 1, 2]
         assert stages[0].position == 2
 
-    def test_restore_stage_of_deleted_pipeline(self, pipeline, stages):
+    def test_restore_stage_of_deleted_pipeline(self, pipeline, stages, spare):
         services.soft_delete_pipeline(pipeline)
         with pytest.raises(Conflict, match="Restore the pipeline first"):
             services.restore_stage(Stage.all_objects.get(pk=stages[0].pk))
@@ -458,3 +467,74 @@ class TestCreateDefaultPipeline:
         services.create_default_pipeline(team["owner"].company)
         assert services.list_pipelines(team["member"]).count() == 1
         assert not services.list_pipelines(outsider).exists()
+
+
+class TestDuplicatePipeline:
+    @pytest.mark.parametrize("role", MANAGERS)
+    def test_copies_alive_stages_in_order(self, team, pipeline, stages, role):
+        services.update_stage(
+            actor=team["owner"],
+            pipeline_id=pipeline.pk,
+            stage_id=stages[1].pk,
+            probability=33,
+            rotting_days=5,
+        )
+        services.delete_stage(actor=team["owner"], pipeline_id=pipeline.pk, stage_id=stages[0].pk)
+
+        copy = services.duplicate_pipeline(actor=team[role], pipeline_id=pipeline.pk)
+
+        assert copy.pk != pipeline.pk
+        assert copy.name == "Sales (cópia)"
+        assert [(s.name, s.probability, s.rotting_days, s.position) for s in copy.stages.all()] == [
+            ("Qualified", 33, 5, 0),
+            ("Won", 100, None, 1),
+        ]
+        assert names(pipeline) == ["Qualified", "Won"]
+
+    def test_name_gets_a_counter_when_taken(self, team, pipeline):
+        names_ = [
+            services.duplicate_pipeline(actor=team["owner"], pipeline_id=pipeline.pk).name
+            for _ in range(3)
+        ]
+        assert names_ == ["Sales (cópia)", "Sales (cópia 2)", "Sales (cópia 3)"]
+
+    def test_long_name_is_truncated_to_100(self, team):
+        long = services.create_pipeline(actor=team["owner"], name="x" * 100, stages=["A"])
+        first = services.duplicate_pipeline(actor=team["owner"], pipeline_id=long.pk)
+        second = services.duplicate_pipeline(actor=team["owner"], pipeline_id=long.pk)
+        assert first.name == "x" * 92 + " (cópia)"
+        assert second.name == "x" * 90 + " (cópia 2)"
+        assert len(first.name) == len(second.name) == 100
+
+    def test_deals_are_not_copied(self, team, pipeline, stages):
+        from app.deals import services as deal_services
+        from app.people import services as people_services
+
+        person = people_services.create_person(actor=team["owner"], name="Ann")
+        deal_services.create_deal(
+            actor=team["owner"],
+            name="D",
+            pipeline_id=pipeline.pk,
+            stage_id=stages[0].pk,
+            person_id=person.pk,
+        )
+        copy = services.duplicate_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
+        assert deal_services.Deal.objects.filter(pipeline=copy).count() == 0
+
+    def test_forbidden_for_member(self, team, pipeline):
+        with pytest.raises(NotAllowed):
+            services.duplicate_pipeline(actor=team["member"], pipeline_id=pipeline.pk)
+
+    def test_isolation_and_deleted(self, team, outsider, pipeline):
+        with pytest.raises(NotFound):
+            services.duplicate_pipeline(actor=outsider, pipeline_id=pipeline.pk)
+        services.create_pipeline(actor=team["owner"], name="Spare", stages=["A"])
+        services.delete_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
+        with pytest.raises(NotFound):
+            services.duplicate_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
+
+    def test_race_on_the_name_is_a_conflict(self, team, pipeline, monkeypatch):
+        monkeypatch.setattr(services, "_name_taken", lambda *a, **k: False)
+        services.duplicate_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
+        with pytest.raises(Conflict, match="already exists"):
+            services.duplicate_pipeline(actor=team["owner"], pipeline_id=pipeline.pk)
