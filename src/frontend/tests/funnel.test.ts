@@ -58,6 +58,7 @@ function deal(id: number, stageId: number, extra = {}) {
     created_at: '2026-12-01T12:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
     last_activity_updated_at: null,
+    status: 'open',
     ...extra
   }
 }
@@ -65,9 +66,27 @@ function deal(id: number, stageId: number, extra = {}) {
 const TAGS = [{ id: 5, name: 'Quente', color: '#ef4444' }, { id: 6, name: 'Indicação', color: '#808080' }]
 
 /** Answers the funnel's GETs; PATCH succeeds unless `patch` is overridden. */
-function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn(), pipelines = [PIPELINE, OTHER_PIPELINE] } = {}) {
-  request.mockImplementation((url: string, opts?: { method?: string }) => {
+const MEMBERS = [{ user_id: 3, email: 'ana@acme.com', name: 'Ana' }, { user_id: 4, email: 'bia@acme.com', name: null }]
+const SAVED = [{
+  id: 9,
+  name: 'Grandes contas',
+  visibility: 'company',
+  conditions: { all: [{ entity: 'deal', field: 'value', operator: 'gt', value: 10000 }], any: [] },
+  owner_id: 3,
+  owner_name: 'Ana'
+}]
+
+/** The `conditions` query the board sends for a filter. */
+const OPEN = JSON.stringify({ all: [{ entity: 'deal', field: 'status', operator: 'is', value: 'open' }], any: [] })
+
+/** Answers the funnel's GETs; PATCH and PUT succeed unless overridden. */
+function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn(), pipelines = [PIPELINE, OTHER_PIPELINE], favorites = [] as string[], put = vi.fn() } = {}) {
+  request.mockImplementation(async (url: string, opts?: { method?: string }) => {
     if (opts?.method === 'PATCH') return patch(url, opts)
+    if (opts?.method === 'PUT') return put(url, opts)
+    if (url.endsWith('/members')) return page(MEMBERS)
+    if (url.endsWith('/filters')) return page(SAVED)
+    if (url.endsWith('/filters/favorites')) return { keys: favorites }
     if (url.endsWith('/pipelines')) return page(structuredClone(pipelines)) // fresh objects, like real JSON
     if (url.endsWith('/deals/summary')) return summary
     if (url.endsWith('/deals')) return page(deals)
@@ -123,6 +142,7 @@ describe('funnel page', () => {
     clearNuxtData()
     useCompany().company.value = ACME
     useCookie('crm_pipeline').value = null
+    useCookie('crm_deal_filter').value = null
   })
 
   it('shows the open deals of the first pipeline, by stage, with a summary per column', async () => {
@@ -133,8 +153,8 @@ describe('funnel page', () => {
 
     const wrapper = await mountBoard()
 
-    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, status: 'open', page_size: 100 } })
-    expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, status: 'open' } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, conditions: OPEN, page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, conditions: OPEN } })
     const columns = wrapper.findAll('[data-testid="stage-column"]')
     expect(columns.map(c => c.find('h2').text())).toEqual(['Qualificação', 'Proposta'])
     expect(columns[0]!.find('[data-testid="stage-summary"]').text()).toBe('1 negócio · R$ 1.500,00')
@@ -336,7 +356,7 @@ describe('funnel page', () => {
     await flushPromises()
 
     expect(useCookie('crm_pipeline').value).toBe(8)
-    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 8, status: 'open', page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 8, conditions: OPEN, page_size: 100 } })
     expect(wrapper.findAll('[data-testid="stage-column"]').map(c => c.find('h2').text())).toEqual(['Onboarding'])
   })
 
@@ -429,6 +449,117 @@ describe('funnel page', () => {
       await card.trigger('dragend')
       await flushPromises()
       expect(calls('/companies/c1/deals')).toBe(1)
+    })
+  })
+
+  describe('filters', () => {
+    async function openFilters(wrapper: Awaited<ReturnType<typeof mountSuspended>>) {
+      await wrapper.find('[data-testid="filter-menu"]').trigger('click')
+      await flushPromises()
+    }
+    const options = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="filter-option"]')]
+    const option = (label: string) => options().find(o => o.textContent?.trim() === label)!
+    async function showTab(label: string) {
+      const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes(label))!
+      tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+      await flushPromises()
+    }
+    const boardQuery = () => request.mock.calls.filter(([url]) => url === '/companies/c1/deals').at(-1)![1].query
+
+    it('shows the open deals by default, with the built-in filters under Outros', async () => {
+      mockApi()
+      const wrapper = await mountBoard()
+      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Todos os negócios abertos')
+
+      await openFilters(wrapper)
+      expect(options().map(o => o.textContent?.trim())).toEqual([
+        'Todos os negócios abertos', 'Negócios ganhos', 'Negócios perdidos', 'Todos os negócios',
+        'Com atividade atrasada', 'Sem atividade agendada', 'Grandes contas'
+      ])
+      expect(document.body.textContent).toContain('Personalizados')
+    })
+
+    it('filters the board by a user from the Usuários tab and remembers it', async () => {
+      mockApi()
+      const wrapper = await mountBoard()
+      await openFilters(wrapper)
+      await showTab('Usuários')
+      expect(options().map(o => o.textContent?.trim())).toEqual(['Ana', 'bia@acme.com'])
+
+      option('Ana').click()
+      await flushPromises()
+
+      expect(useCookie('crm_deal_filter').value).toBe('user:3')
+      expect(JSON.parse(boardQuery().conditions)).toEqual({
+        all: [{ entity: 'deal', field: 'status', operator: 'is', value: 'open' }, { entity: 'deal', field: 'owner', operator: 'is', value: 3 }],
+        any: []
+      })
+      expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, conditions: boardQuery().conditions } })
+      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Ana')
+    })
+
+    it('applies a saved filter as it was saved', async () => {
+      useCookie('crm_deal_filter').value = 'saved:9'
+      mockApi()
+      await mountBoard()
+
+      expect(JSON.parse(boardQuery().conditions)).toEqual(SAVED[0]!.conditions)
+    })
+
+    it('marks won and lost deals, and never shows them as stagnated', async () => {
+      useCookie('crm_deal_filter').value = 'all'
+      useCookie('crm_pipeline').value = 7
+      const old = { updated_at: '2020-01-01T00:00:00Z' }
+      mockApi({
+        deals: [deal(1, 1, { status: 'won', ...old }), deal(2, 1, { status: 'lost', ...old }), deal(3, 1, old)],
+        pipelines: [{ ...PIPELINE, stages: [{ ...PIPELINE.stages[0]!, rotting_days: 3 }] }]
+      })
+      const wrapper = await mountBoard()
+
+      expect(JSON.parse(boardQuery().conditions)).toEqual({ all: [], any: [] })
+      const cards = wrapper.findAll('[data-testid="deal-card"]')
+      expect(cards.map(c => c.find('[data-testid="deal-card-status"]').exists() ? c.find('[data-testid="deal-card-status"]').text() : null))
+        .toEqual(['Ganho', 'Perdido', null])
+      expect(cards.map(c => c.attributes('data-rotting') ?? null)).toEqual([null, null, 'true'])
+    })
+
+    it('falls back to the open deals when the remembered filter no longer exists', async () => {
+      useCookie('crm_deal_filter').value = 'saved:404'
+      mockApi()
+      const wrapper = await mountBoard()
+
+      expect(boardQuery().conditions).toBe(OPEN)
+      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Todos os negócios abertos')
+    })
+
+    it('stars filters into the Favoritos tab', async () => {
+      const put = vi.fn()
+      mockApi({ favorites: ['won'], put })
+      const wrapper = await mountBoard()
+      await openFilters(wrapper)
+      expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios ganhos']) // opens on the favorites
+
+      await showTab('Outros')
+      document.querySelectorAll<HTMLButtonElement>('[data-testid="filter-favorite"]')[6]!.click() // Grandes contas
+      await flushPromises()
+
+      expect(put).toHaveBeenCalledWith('/companies/c1/filters/favorites', { method: 'PUT', body: { keys: ['won', 'saved:9'] } })
+      await showTab('Favoritos')
+      expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios ganhos', 'Grandes contas'])
+    })
+
+    it('puts the star back and warns when saving the favorites fails', async () => {
+      mockApi({ put: vi.fn().mockRejectedValue(new Error('offline')) })
+      const wrapper = await mountBoard()
+      await openFilters(wrapper)
+
+      document.querySelector<HTMLButtonElement>('[data-testid="filter-favorite"]')!.click()
+      await flushPromises()
+
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível salvar o favorito' }))
+      expect(document.querySelector('[data-testid="filter-favorite"]')!.getAttribute('aria-pressed')).toBe('false')
+      await showTab('Favoritos')
+      expect(document.querySelector('[data-testid="filter-empty"]')!.textContent).toContain('Marque filtros com a estrela')
     })
   })
 

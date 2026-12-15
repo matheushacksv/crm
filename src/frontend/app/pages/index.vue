@@ -34,6 +34,13 @@
               </div>
             </template>
           </USelect>
+          <DealFilterMenu
+            v-model="filterKey"
+            :groups="dealFilters.groups.value"
+            :favorites="dealFilters.favorites.value"
+            :active="activeFilter"
+            @toggle-favorite="dealFilters.toggleFavorite"
+          />
           <template v-if="canCustomize">
             <UTooltip v-if="pipeline" text="Editar funil">
               <UButton
@@ -87,9 +94,9 @@
           :description="apiErrorMessage(error || boardError)"
         />
 
-        <!-- Only on a first load or a pipeline switch: refetches of the same board stay quiet. -->
+        <!-- Only on a first load or a pipeline/filter switch: refetches of the same board stay quiet. -->
         <USkeleton
-          v-else-if="(status === 'pending' && !pipelines.length) || (boardStatus === 'pending' && board?.pipelineId !== pipeline?.id)"
+          v-else-if="(status === 'pending' && !pipelines.length) || (boardStatus === 'pending' && board?.shows !== `${pipeline?.id} ${conditions}`)"
           class="h-64 w-full"
         />
 
@@ -135,9 +142,9 @@
                 class="relative block cursor-grab rounded-md border p-2.5 shadow-xs active:cursor-grabbing [&>p:last-of-type]:pe-8"
                 :class="[
                   dragging === deal.id ? 'opacity-50' : '',
-                  isRotting(deal, stage.rotting_days) ? 'border-error bg-error/10' : 'border-default bg-default hover:border-accented'
+                  isRotting(deal, deal.status === 'open' ? stage.rotting_days : null) ? 'border-error bg-error/10' : 'border-default bg-default hover:border-accented'
                 ]"
-                :data-rotting="isRotting(deal, stage.rotting_days) || undefined"
+                :data-rotting="isRotting(deal, deal.status === 'open' ? stage.rotting_days : null) || undefined"
                 data-testid="deal-card"
                 @mouseenter="dragging === null && hoverCard?.enter(deal)"
                 @mouseleave="hoverCard?.leave()"
@@ -162,6 +169,15 @@
                 <p class="text-sm font-medium break-words text-highlighted">
                   {{ deal.name }}
                 </p>
+                <UBadge
+                  v-if="deal.status !== 'open'"
+                  :label="deal.status === 'won' ? 'Ganho' : 'Perdido'"
+                  :color="deal.status === 'won' ? 'success' : 'error'"
+                  variant="subtle"
+                  size="sm"
+                  class="mt-1"
+                  data-testid="deal-card-status"
+                />
                 <template v-for="field in layout.card" :key="field">
                   <p v-if="field === 'contact' && dealContact(deal)" class="truncate text-xs text-muted">
                     {{ dealContact(deal) }}
@@ -259,21 +275,28 @@ async function showPipeline(id: number | null) {
   await refreshNuxtData('funnel-pipelines')
 }
 
-// shortcut: loads the 100 newest open deals; columns need paging past that.
+// The filter sticks across visits; an unknown key (another company's user, a deleted filter) falls back to the open deals.
+const filterKey = useCookie<string>('crm_deal_filter', { default: () => DEFAULT_FILTER })
+const dealFilters = await useDealFilters()
+const activeFilter = computed(() => dealFilters.find(filterKey.value) ?? dealFilters.find(DEFAULT_FILTER)!)
+// A string, so a reload of the filters that changes nothing doesn't refetch the board.
+const conditions = computed(() => JSON.stringify(activeFilter.value.conditions))
+
+// shortcut: loads the 100 newest matching deals; columns need paging past that.
 // The summary counts every deal, so the column header stays right.
 const { data: board, status: boardStatus, error: boardError } = await useAsyncData(
   'funnel-board',
   async () => {
     if (!company.value || !pipeline.value) return null
     const url = `/companies/${company.value.id}/deals`
-    const query = { pipeline_id: pipeline.value.id, status: 'open' }
+    const query = { pipeline_id: pipeline.value.id, conditions: conditions.value }
     const [deals, summary] = await Promise.all([
       api.request<Page<Deal>>(url, { query: { ...query, page_size: 100 } }),
       api.request<StageSummary[]>(`${url}/summary`, { query })
     ])
-    return { pipelineId: pipeline.value.id, deals: deals.results, summary }
+    return { shows: `${pipeline.value.id} ${query.conditions}`, deals: deals.results, summary }
   },
-  { watch: [pipeline] }
+  { watch: [pipeline, conditions] }
 )
 
 const dealsByStage = computed(() => {
