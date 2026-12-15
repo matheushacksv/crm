@@ -87,9 +87,6 @@
         </section>
 
         <section class="space-y-2">
-          <p class="text-xs text-muted">
-            {{ data.pipeline.name }}
-          </p>
           <nav aria-label="Etapas do funil" class="flex" data-testid="stage-bar">
             <button
               v-for="stage in data.pipeline.stages"
@@ -105,6 +102,14 @@
               {{ daysIn.has(stage.id) ? `${daysIn.get(stage.id)}d · ${stage.name}` : stage.name }}
             </button>
           </nav>
+          <button
+            type="button"
+            class="text-xs text-muted hover:text-highlighted hover:underline"
+            data-testid="change-pipeline"
+            @click="pipelineOpen = true"
+          >
+            {{ data.pipeline.name }} → {{ stageName }}
+          </button>
         </section>
 
         <div class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
@@ -178,6 +183,13 @@
           </UCard>
         </div>
 
+        <DealPipelineModal
+          v-model:open="pipelineOpen"
+          :pipeline-id="data.deal.pipeline_id"
+          :stage-id="data.deal.stage_id"
+          @move="moveToPipeline"
+        />
+
         <DealLostModal
           v-model:open="lostOpen"
           @confirm="(body) => patchDeal({ status: 'lost', ...body }, 'Não foi possível marcar como perdido')"
@@ -206,6 +218,7 @@
 <script setup lang="ts">
 import type { EditableDeal } from '~/components/DealEditModal.vue'
 import type { DetailRow } from '~/components/EntityDetails.vue'
+import type { MovePipeline } from '~/components/DealPipelineModal.vue'
 import type { Activity } from '~/utils/activities'
 import type { StageEntry } from '~/utils/stages'
 
@@ -237,6 +250,7 @@ interface Deal extends EditableDeal {
   owner_id: number | null
   owner_name: string | null
   tags: { id: number, name: string, color: string }[]
+  closed_at: string | null
   created_at: string
 }
 
@@ -281,6 +295,8 @@ onMounted(() => {
 
 useHead({ title: () => `${data.value?.deal.name ?? 'Negócio'} | CRM` })
 
+const stageName = computed(() => data.value?.pipeline.stages.find(s => s.id === data.value?.deal.stage_id)?.name ?? '—')
+
 const details = computed((): DetailRow[] => {
   if (!data.value) return []
   const { deal, pipeline } = data.value
@@ -289,7 +305,7 @@ const details = computed((): DetailRow[] => {
     { label: 'Status', value: STATUS_LABELS[deal.status] },
     ...(deal.status === 'lost' && deal.lost_reason ? [{ label: 'Motivo da perda', value: deal.lost_reason }] : []),
     ...(deal.status === 'lost' && deal.lost_note ? [{ label: 'Observação da perda', value: deal.lost_note }] : []),
-    { label: 'Etapa', value: `${pipeline.name} · ${pipeline.stages.find(s => s.id === deal.stage_id)?.name ?? '—'}` },
+    { label: 'Etapa', value: `${pipeline.name} · ${stageName.value}` },
     { label: 'Empresa', value: deal.corporation_name, to: `/corporations/${deal.corporation_id}` },
     { label: 'Pessoa', value: deal.person_name, to: `/people/${deal.person_id}` },
     { label: 'Criado em', value: formatDate(deal.created_at) }
@@ -308,8 +324,11 @@ const { data: stageHistory, refresh: refreshStages } = useAsyncData(
     : [],
   { watch: [company], default: () => [] }
 )
-// Days in each stage the deal went through; computed on load, so it doesn't tick while the page is open.
-const daysIn = computed(() => stageDays(stageHistory.value))
+// Days in each stage the deal went through, frozen once it's won or lost; computed on load, so it doesn't tick.
+const daysIn = computed(() => {
+  const closedAt = data.value?.deal.closed_at
+  return stageDays(stageHistory.value, closedAt ? new Date(closedAt) : undefined)
+})
 
 
 const { data: activities, refresh: refreshActivities } = useAsyncData(
@@ -371,6 +390,7 @@ async function toggleDone(activity: Activity) {
 
 const saving = ref(false)
 const lostOpen = ref(false)
+const pipelineOpen = ref(false)
 
 /** Saves a change to the deal and shows the saved deal; on failure the page keeps what it had. */
 async function patchDeal(body: Record<string, unknown>, failure: string) {
@@ -401,6 +421,13 @@ const owner = computed({
 async function moveTo(stage: Stage) {
   if (stage.id === data.value?.deal.stage_id) return
   await patchDeal({ stage_id: stage.id }, 'Não foi possível mover o negócio')
+  await refreshStages()
+}
+
+async function moveToPipeline({ pipeline, stage_id }: { pipeline: MovePipeline, stage_id: number }) {
+  await patchDeal({ pipeline_id: pipeline.id, stage_id }, 'Não foi possível mover o negócio')
+  // Only once saved: the bar then shows the new pipeline's stages.
+  if (data.value?.deal.pipeline_id === pipeline.id) data.value = { ...data.value, pipeline }
   await refreshStages()
 }
 </script>
