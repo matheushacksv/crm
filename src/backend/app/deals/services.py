@@ -23,6 +23,7 @@ from app.corporations.models import Corporation
 from app.deals.models import Currency, Deal, DealStatus, LostReason
 from app.people.models import Person
 from app.pipelines.models import Pipeline, Stage
+from app.realtime.services import notify
 from app.tags.models import Tag, TagEntity
 
 NEEDS_CONTACT = "A deal needs a person or a corporation."
@@ -140,6 +141,11 @@ def _refresh_counters(
             )
 
 
+def _pushed(deal: Deal) -> None:
+    """Tell the company's open funnels the deal changed (they refetch)."""
+    notify(deal.company_id, "deal", deal_id=deal.pk)
+
+
 def _refresh_for(deal: Deal) -> None:
     _refresh_counters(person_ids=[deal.person_id], corporation_ids=[deal.corporation_id])
 
@@ -232,6 +238,7 @@ def create_deal(
         )
     deal.tags.set(tags)
     _refresh_for(deal)
+    _pushed(deal)
     return get_deal(actor, deal.pk)
 
 
@@ -299,6 +306,7 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
     follow_deal_links(deal, old_person_id=old_person_id, old_corporation_id=old_corporation_id)
     if deal.owner_id not in (None, old_owner_id):
         _contacts_follow_owner(deal)
+    _pushed(deal)
     return get_deal(actor, deal.pk)
 
 
@@ -321,6 +329,7 @@ def soft_delete_deal(deal: Deal) -> None:
     """Staff-level (no actor): used by the API and the admin."""
     deal.soft_delete()
     _refresh_for(deal)
+    _pushed(deal)
 
 
 @transaction.atomic
@@ -335,6 +344,7 @@ def restore_deal(deal: Deal) -> None:
         raise Conflict("Restore the person or corporation first.")
     deal.restore()
     _refresh_for(deal)
+    _pushed(deal)
 
 
 def list_lost_reasons(actor: Membership) -> QuerySet[LostReason]:

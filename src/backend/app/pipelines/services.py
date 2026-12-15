@@ -17,6 +17,7 @@ from app.companies.models import Company, Membership
 from app.companies.tenancy import get_for_tenant
 from app.deals.models import Deal
 from app.pipelines.models import Pipeline, Stage
+from app.realtime.services import notify
 
 DUPLICATE_NAME = "A pipeline with this name already exists."
 LAST_STAGE = "A pipeline must have at least one stage."
@@ -89,6 +90,11 @@ def _alive_stages_of(pipeline: Pipeline) -> QuerySet[Stage]:
     )
 
 
+def _pushed(company_id: Any, pipeline_id: int) -> None:
+    """Tell the company's open funnels the pipeline or its stages changed (they refetch)."""
+    notify(company_id, "pipeline", pipeline_id=pipeline_id)
+
+
 def _renumber(stages: Sequence[Stage]) -> None:
     now = timezone.now()
     changed = []
@@ -136,6 +142,7 @@ def create_pipeline(*, actor: Membership, name: str, stages: Sequence[str]) -> P
         Stage.objects.create(
             company=actor.company, pipeline=pipeline, name=stage_name, position=position
         )
+    _pushed(pipeline.company_id, pipeline.pk)
     return pipeline
 
 
@@ -178,6 +185,7 @@ def duplicate_pipeline(*, actor: Membership, pipeline_id: int) -> Pipeline:
             rotting_days=stage.rotting_days,
             position=stage.position,
         )
+    _pushed(pipeline.company_id, pipeline.pk)
     return pipeline
 
 
@@ -193,6 +201,7 @@ def update_pipeline(*, actor: Membership, pipeline_id: int, name: str) -> Pipeli
             pipeline.save(update_fields=["name", "updated_at"])
     except IntegrityError:
         raise Conflict(DUPLICATE_NAME) from None
+    _pushed(pipeline.company_id, pipeline.pk)
     return pipeline
 
 
@@ -217,6 +226,7 @@ def soft_delete_pipeline(pipeline: Pipeline) -> None:
     Pipeline.all_objects.filter(pk=pipeline.pk).update(deleted_at=now, updated_at=now)
     pipeline.deleted_at = now
     pipeline.updated_at = now
+    _pushed(pipeline.company_id, pipeline.pk)
 
 
 @transaction.atomic
@@ -235,6 +245,7 @@ def restore_pipeline(pipeline: Pipeline) -> None:
         deleted_at=None, updated_at=now
     )
     _renumber(list(_alive_stages_of(pipeline)))
+    _pushed(pipeline.company_id, pipeline.pk)
 
 
 # ---------- stages ----------
@@ -280,6 +291,7 @@ def create_stage(
     )
     # Make room: everything at or after the new index moves one slot down.
     _renumber([*stages[:index], stage, *stages[index:]])
+    _pushed(pipeline.company_id, pipeline.pk)
     return stage
 
 
@@ -298,6 +310,7 @@ def update_stage(*, actor: Membership, pipeline_id: int, stage_id: int, **fields
     for key, value in fields.items():
         setattr(stage, key, value)
     stage.save(update_fields=[*fields, "updated_at"])
+    _pushed(stage.company_id, stage.pipeline_id)
     return stage
 
 
@@ -333,6 +346,7 @@ def soft_delete_stage(stage: Stage) -> None:
         raise Conflict(STAGE_HAS_DEALS)
     stage.soft_delete()
     _renumber(remaining)
+    _pushed(pipeline.company_id, pipeline.pk)
 
 
 @transaction.atomic
@@ -345,6 +359,7 @@ def restore_stage(stage: Stage) -> None:
     stage.restore()
     Stage.all_objects.filter(pk=stage.pk).update(position=count)
     stage.position = count
+    _pushed(pipeline.company_id, pipeline.pk)
 
 
 @transaction.atomic
@@ -356,4 +371,5 @@ def reorder_stages(*, actor: Membership, pipeline_id: int, stage_ids: Sequence[i
         raise InvalidData("stage_ids must list every stage of the pipeline exactly once.")
     ordered = [stages[pk] for pk in stage_ids]
     _renumber(ordered)
+    _pushed(pipeline.company_id, pipeline.pk)
     return ordered
