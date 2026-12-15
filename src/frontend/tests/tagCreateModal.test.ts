@@ -36,6 +36,12 @@ describe('tag create modal', () => {
     document.body.innerHTML = ''
   })
 
+  it('limits the name to 30 characters, also when typed in the tag picker', async () => {
+    await mountModal('x'.repeat(40))
+    expect(nameInput().maxLength).toBe(30)
+    expect(nameInput().value).toBe('x'.repeat(30))
+  })
+
   it('creates the tag with the typed name and the picked color', async () => {
     const tag = { id: 6, name: 'Frio', color: '#3b82f6' }
     request.mockResolvedValue(tag)

@@ -13,7 +13,7 @@ class TagEntity(models.TextChoices):
 class Tag(TenantModel):
     """A colored label that CRM records can be tagged with."""
 
-    name = models.CharField(max_length=50)
+    name = models.CharField(max_length=30)
     color = models.CharField(max_length=7, default="#808080")  # hex #RRGGBB
     # Each entity has its own tags; a tag never changes entity once created.
     entity = models.CharField(max_length=20, choices=TagEntity, default=TagEntity.PERSON)
