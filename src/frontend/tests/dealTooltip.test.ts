@@ -33,6 +33,11 @@ describe('deal tooltip', () => {
     }
   })
 
+  it('links the value to the deal\'s editor', async () => {
+    const wrapper = await mountSuspended(DealTooltip, { props: { deal: DEAL, fields: ['value'] } })
+    expect(wrapper.find('[data-testid="deal-hover-value"]').attributes('href')).toBe('/deals/1?edit=value')
+  })
+
   it('links the corporation and the person to their pages', async () => {
     const wrapper = await mountSuspended(DealTooltip, { props: { deal: DEAL, fields: ['contact'] } })
     const links = wrapper.findAll('[data-testid="deal-hover-contact"] a')

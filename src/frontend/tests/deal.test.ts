@@ -3,11 +3,17 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import DealPage from '~/pages/deals/[id].vue'
 
-const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
+const { request, toastAdd, route, navigate } = vi.hoisted(() => ({
+  request: vi.fn(),
+  toastAdd: vi.fn(),
+  route: { params: { id: '5' }, query: {} as Record<string, string> },
+  navigate: vi.fn()
+}))
 
 mockNuxtImport('useApi', () => () => ({ request }))
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
-mockNuxtImport('useRoute', () => () => ({ params: { id: '5' } }))
+mockNuxtImport('useRoute', () => () => route)
+mockNuxtImport('navigateTo', () => navigate)
 
 const PIPELINE = {
   id: 7,
@@ -72,7 +78,7 @@ function mockApi(
 }
 
 async function mountDeal() {
-  const wrapper = await mountSuspended(DealPage)
+  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true } } })
   await flushPromises()
   return wrapper
 }
@@ -138,6 +144,35 @@ describe('deal page', () => {
     await stageButtons(wrapper)[1]!.trigger('click')
 
     expect(patch).not.toHaveBeenCalled()
+  })
+
+  it('edits the deal in a modal, and reloads after saving', async () => {
+    mockApi()
+    const wrapper = await mountDeal()
+    const modal = () => wrapper.findComponent({ name: 'DealEditModal' })
+    expect(modal().props()).toMatchObject({ open: false, deal: expect.objectContaining({ id: 5 }) })
+
+    await wrapper.find('[data-testid="edit-deal"]').trigger('click')
+    expect(modal().props()).toMatchObject({ open: true, focus: undefined })
+
+    request.mockClear()
+    modal().vm.$emit('saved')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals/5')
+  })
+
+  it('opens the editor on the value when linked with ?edit=value, then drops the query', async () => {
+    mockApi()
+    route.query = { edit: 'value' }
+    try {
+      const wrapper = await mountDeal()
+
+      expect(wrapper.findComponent({ name: 'DealEditModal' }).props()).toMatchObject({ open: true, focus: 'value' })
+      expect(navigate).toHaveBeenCalledWith({ query: {} }, { replace: true })
+    }
+    finally {
+      route.query = {}
+    }
   })
 
   it('keeps the stage and warns when saving fails', async () => {

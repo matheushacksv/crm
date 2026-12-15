@@ -11,6 +11,17 @@
             aria-label="Voltar ao funil"
           />
         </template>
+        <template #right>
+          <UButton
+            v-if="data"
+            label="Editar"
+            icon="i-lucide-pencil"
+            color="neutral"
+            variant="outline"
+            data-testid="edit-deal"
+            @click="openEdit()"
+          />
+        </template>
       </UDashboardNavbar>
     </template>
 
@@ -125,6 +136,13 @@
           </UCard>
         </div>
 
+        <DealEditModal
+          v-model:open="editOpen"
+          :deal="data.deal"
+          :focus="editFocus"
+          @saved="refresh()"
+        />
+
         <ActivityModal
           v-model:open="activityOpen"
           :deal-id="data.deal.id"
@@ -139,6 +157,7 @@
 </template>
 
 <script setup lang="ts">
+import type { EditableDeal } from '~/components/DealEditModal.vue'
 import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { Activity } from '~/utils/activities'
 
@@ -154,7 +173,7 @@ interface Pipeline {
   stages: Stage[]
 }
 
-interface Deal {
+interface Deal extends EditableDeal {
   id: number
   name: string
   value: string
@@ -184,7 +203,7 @@ const { company } = useCompany()
 
 const dealId = computed(() => String(route.params.id))
 
-const { data, status, error } = await useAsyncData(
+const { data, status, error, refresh } = await useAsyncData(
   () => `deal-${dealId.value}`,
   async () => {
     if (!company.value) return null
@@ -195,6 +214,21 @@ const { data, status, error } = await useAsyncData(
   },
   { watch: [company] }
 )
+
+const editOpen = ref(false)
+const editFocus = ref<'value'>()
+
+function openEdit(focus?: 'value') {
+  editFocus.value = focus
+  editOpen.value = true
+}
+
+// The funnel's hover summary links its value here as ?edit=value; dropped once used so a reload doesn't reopen it.
+onMounted(() => {
+  if (route.query.edit !== 'value') return
+  openEdit('value')
+  void navigateTo({ query: {} }, { replace: true })
+})
 
 useHead({ title: () => `${data.value?.deal.name ?? 'Negócio'} | CRM` })
 

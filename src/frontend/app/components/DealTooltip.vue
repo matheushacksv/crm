@@ -20,9 +20,15 @@
           {{ tag.name }}
         </span>
       </div>
-      <p v-else-if="field === 'value'" class="text-default">
+      <NuxtLink
+        v-else-if="field === 'value'"
+        :to="{ path: `/deals/${deal.id}`, query: { edit: 'value' } }"
+        class="block text-default hover:underline"
+        title="Editar valor"
+        data-testid="deal-hover-value"
+      >
         {{ formatMoney(deal.value) }}
-      </p>
+      </NuxtLink>
       <p v-else-if="field === 'contact' && contacts.length" class="text-muted" data-testid="deal-hover-contact">
         <template v-for="(contact, i) in contacts" :key="contact.to">
           <template v-if="i">
