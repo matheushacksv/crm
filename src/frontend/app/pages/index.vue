@@ -40,6 +40,8 @@
             :favorites="dealFilters.favorites.value"
             :active="activeFilter"
             @toggle-favorite="dealFilters.toggleFavorite"
+            @create="openFilterModal(null)"
+            @edit="openFilterModal"
           />
           <template v-if="canCustomize">
             <UTooltip v-if="pipeline" text="Editar funil">
@@ -207,6 +209,14 @@
         :stage-id="createStage"
         @created="refreshNuxtData('funnel-board')"
       />
+      <DealFilterModal
+        v-model:open="filterModal.open"
+        :filter="filterModal.filter"
+        :members="dealFilters.members.value"
+        :stages="allStages"
+        @saved="onFilterSaved"
+        @deleted="onFilterDeleted"
+      />
       <DealCardSettingsModal v-if="canCustomize" v-model:open="settingsOpen" />
       <DealHoverCard ref="hoverCard" :fields="layout.tooltip" />
     </template>
@@ -279,6 +289,26 @@ async function showPipeline(id: number | null) {
 const filterKey = useCookie<string>('crm_deal_filter', { default: () => DEFAULT_FILTER })
 const dealFilters = await useDealFilters()
 const activeFilter = computed(() => dealFilters.find(filterKey.value) ?? dealFilters.find(DEFAULT_FILTER)!)
+const filterModal = reactive<{ open: boolean, filter: SavedFilter | null }>({ open: false, filter: null })
+// Stage conditions may be used on any pipeline: every stage, named with its pipeline.
+const allStages = computed(() => pipelines.value.flatMap(p => p.stages.map(s => ({ value: s.id, label: `${p.name} · ${s.name}` }))))
+
+function openFilterModal(id: number | null) {
+  filterModal.filter = id === null ? null : dealFilters.savedById(id)
+  filterModal.open = true
+}
+
+// A saved filter is applied at once; deleting the active one goes back to the open deals.
+async function onFilterSaved(filter: SavedFilter) {
+  await dealFilters.refresh()
+  filterKey.value = `saved:${filter.id}`
+}
+
+async function onFilterDeleted(id: number) {
+  await dealFilters.refresh()
+  if (filterKey.value === `saved:${id}`) filterKey.value = DEFAULT_FILTER
+}
+
 // A string, so a reload of the filters that changes nothing doesn't refetch the board.
 const conditions = computed(() => JSON.stringify(activeFilter.value.conditions))
 

@@ -33,6 +33,17 @@
                 {{ filter.label }}
               </button>
               <UButton
+                v-if="filter.editable"
+                icon="i-lucide-pencil"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                class="text-dimmed opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                :aria-label="`Editar ${filter.label}`"
+                data-testid="filter-edit"
+                @click="open = false; emit('edit', Number(filter.key.slice('saved:'.length)))"
+              />
+              <UButton
                 icon="i-lucide-star"
                 color="neutral"
                 variant="ghost"
@@ -49,6 +60,17 @@
             {{ tab === 'favorites' ? 'Marque filtros com a estrela para vê-los aqui.' : 'Nada aqui ainda.' }}
           </li>
         </ul>
+
+        <UButton
+          label="Criar filtro personalizado"
+          icon="i-lucide-plus"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          class="justify-start border-t border-default pt-2"
+          data-testid="filter-create"
+          @click="open = false; emit('create')"
+        />
       </div>
     </template>
   </UPopover>
@@ -61,7 +83,7 @@ const props = defineProps<{
   active: FunnelFilter
 }>()
 const modelValue = defineModel<string>({ required: true })
-const emit = defineEmits<{ 'toggle-favorite': [key: string] }>()
+const emit = defineEmits<{ 'toggle-favorite': [key: string], 'create': [], 'edit': [id: number] }>()
 
 const open = ref(false)
 const tabs = [

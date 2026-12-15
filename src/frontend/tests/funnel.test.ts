@@ -9,6 +9,7 @@ import IndexPage from '~/pages/index.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
 import DealCardSettingsModal from '~/components/DealCardSettingsModal.vue'
 import PipelineEditor from '~/components/PipelineEditor.vue'
+import DealFilterModal from '~/components/DealFilterModal.vue'
 
 enableAutoUnmount(afterEach)
 
@@ -546,6 +547,46 @@ describe('funnel page', () => {
       expect(put).toHaveBeenCalledWith('/companies/c1/filters/favorites', { method: 'PUT', body: { keys: ['won', 'saved:9'] } })
       await showTab('Favoritos')
       expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios ganhos', 'Grandes contas'])
+    })
+
+    it('creates a custom filter from the menu and applies it', async () => {
+      mockApi()
+      const wrapper = await mountBoard()
+      await openFilters(wrapper)
+
+      document.querySelector<HTMLButtonElement>('[data-testid="filter-create"]')!.click()
+      await flushPromises()
+      const modal = wrapper.findComponent(DealFilterModal)
+      expect(modal.props()).toMatchObject({ open: true, filter: null, members: MEMBERS })
+      expect(modal.props('stages')).toEqual([
+        { value: 1, label: 'Vendas · Qualificação' }, { value: 2, label: 'Vendas · Proposta' }, { value: 3, label: 'Pós-venda · Onboarding' }
+      ])
+
+      modal.vm.$emit('saved', SAVED[0])
+      await flushPromises()
+      expect(useCookie('crm_deal_filter').value).toBe('saved:9')
+      expect(JSON.parse(boardQuery().conditions)).toEqual(SAVED[0]!.conditions)
+    })
+
+    it('edits the saved filters the user may change, and drops a deleted active one', async () => {
+      useState('auth-user').value = { id: 4, email: 'bia@acme.com', name: null, joined_at: '' }
+      useCompany().company.value = { ...ACME, role: 'member' }
+      useCookie('crm_deal_filter').value = 'saved:9'
+      mockApi()
+      const wrapper = await mountBoard()
+      await openFilters(wrapper)
+      expect(document.querySelector('[data-testid="filter-edit"]')).toBeNull() // Ana's company filter, Bia is a member
+
+      useCompany().company.value = ACME // owner
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('[data-testid="filter-edit"]')!.click()
+      await flushPromises()
+      const modal = wrapper.findComponent(DealFilterModal)
+      expect(modal.props('filter')).toEqual(SAVED[0])
+
+      modal.vm.$emit('deleted', 9)
+      await flushPromises()
+      expect(useCookie('crm_deal_filter').value).toBe('open')
     })
 
     it('puts the star back and warns when saving the favorites fails', async () => {
