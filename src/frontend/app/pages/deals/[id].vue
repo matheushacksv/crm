@@ -90,19 +90,19 @@
           <p class="text-xs text-muted">
             {{ data.pipeline.name }}
           </p>
-          <nav aria-label="Etapas do funil" class="flex gap-1" data-testid="stage-bar">
+          <nav aria-label="Etapas do funil" class="flex" data-testid="stage-bar">
             <button
               v-for="stage in data.pipeline.stages"
               :key="stage.id"
               type="button"
-              class="h-9 min-w-0 flex-1 truncate rounded-sm px-2 text-xs font-medium transition-colors first:rounded-s-lg last:rounded-e-lg disabled:cursor-wait"
+              class="chevron h-9 min-w-0 flex-1 truncate ps-5 pe-3 text-xs font-medium transition-colors first:ps-3 not-first:-ms-2 disabled:cursor-wait"
               :class="isReached(stage) ? 'bg-primary text-inverted hover:bg-primary/85' : 'bg-elevated text-muted hover:bg-accented'"
               :aria-current="stage.id === data.deal.stage_id ? 'step' : undefined"
               :title="`Mover para ${stage.name}`"
               :disabled="saving"
               @click="moveTo(stage)"
             >
-              {{ stage.name }}
+              {{ daysIn.has(stage.id) ? `${daysIn.get(stage.id)}d · ${stage.name}` : stage.name }}
             </button>
           </nav>
         </section>
@@ -207,6 +207,7 @@
 import type { EditableDeal } from '~/components/DealEditModal.vue'
 import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { Activity } from '~/utils/activities'
+import type { StageEntry } from '~/utils/stages'
 
 interface Stage {
   id: number
@@ -300,6 +301,16 @@ function isReached(stage: Stage): boolean {
   return !!current && stage.position <= current.position
 }
 
+const { data: stageHistory, refresh: refreshStages } = useAsyncData(
+  () => `deal-stages-${dealId.value}`,
+  async () => company.value
+    ? await api.request<StageEntry[]>(`/companies/${company.value.id}/deals/${dealId.value}/stage-history`)
+    : [],
+  { watch: [company], default: () => [] }
+)
+// Days in each stage the deal went through; computed on load, so it doesn't tick while the page is open.
+const daysIn = computed(() => stageDays(stageHistory.value))
+
 
 const { data: activities, refresh: refreshActivities } = useAsyncData(
   () => `deal-activities-${dealId.value}`,
@@ -387,8 +398,19 @@ const owner = computed({
   set: (ownerId: number | null) => void patchDeal({ owner_id: ownerId }, 'Não foi possível trocar o responsável')
 })
 
-function moveTo(stage: Stage) {
+async function moveTo(stage: Stage) {
   if (stage.id === data.value?.deal.stage_id) return
-  void patchDeal({ stage_id: stage.id }, 'Não foi possível mover o negócio')
+  await patchDeal({ stage_id: stage.id }, 'Não foi possível mover o negócio')
+  await refreshStages()
 }
 </script>
+
+<style scoped>
+/* Arrow-shaped stages; each one's notch takes the previous one's tip. */
+.chevron {
+  clip-path: polygon(0 0, calc(100% - 0.625rem) 0, 100% 50%, calc(100% - 0.625rem) 100%, 0 100%, 0.625rem 50%);
+}
+.chevron:first-child {
+  clip-path: polygon(0 0, calc(100% - 0.625rem) 0, 100% 50%, calc(100% - 0.625rem) 100%, 0 100%);
+}
+</style>

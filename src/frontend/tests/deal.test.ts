@@ -1,6 +1,6 @@
-import { flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DealPage from '~/pages/deals/[id].vue'
 
 const { request, toastAdd, route, navigate } = vi.hoisted(() => ({
@@ -14,6 +14,8 @@ mockNuxtImport('useApi', () => () => ({ request }))
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('navigateTo', () => navigate)
+// A page left mounted would refetch, with the next test's mocks, when the company changes.
+enableAutoUnmount(afterEach)
 
 const PIPELINE = {
   id: 7,
@@ -63,6 +65,7 @@ function activity(id: number, overrides: Record<string, unknown> = {}) {
 }
 
 let ACTIVITIES: ReturnType<typeof activity>[] = []
+let STAGE_HISTORY: { stage_id: number, entered_at: string }[] = []
 
 function mockApi(
   patch = vi.fn((_url: string, opts: { body: Record<string, unknown> }) => ({ ...DEAL, ...opts.body })),
@@ -73,6 +76,7 @@ function mockApi(
     if (opts?.method === 'PATCH') return patch(url, opts)
     if (url === '/companies/c1/activities') return { count: ACTIVITIES.length, next: null, previous: null, results: ACTIVITIES }
     if (url === '/companies/c1/deals/5') return deal
+    if (url === '/companies/c1/deals/5/stage-history') return STAGE_HISTORY
     if (url === '/companies/c1/pipelines/7') return PIPELINE
     if (url === '/companies/c1/members') return { count: 1, next: null, previous: null, results: [{ user_id: 2, email: 'bia@acme.com', name: 'Bia' }] }
     throw new Error(`unexpected ${url}`)
@@ -96,6 +100,7 @@ describe('deal page', () => {
     toastAdd.mockReset()
     clearNuxtData()
     ACTIVITIES = []
+    STAGE_HISTORY = []
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
   })
 
@@ -139,6 +144,32 @@ describe('deal page', () => {
     expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { stage_id: 3 } })
     expect(stageButtons(wrapper)[2]!.attributes('aria-current')).toBe('step')
     expect(wrapper.find('[data-testid="deal-details"]').text()).toContain('Vendas · Fechamento')
+  })
+
+  it('shows the days spent in each stage the deal went through', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'))
+    STAGE_HISTORY = [
+      { stage_id: 1, entered_at: '2026-12-10T12:00:00Z' },
+      { stage_id: 2, entered_at: '2026-12-13T12:00:00Z' }
+    ]
+    mockApi()
+
+    const wrapper = await mountDeal()
+
+    expect(stageButtons(wrapper).map(b => b.text())).toEqual(['3d · Qualificação', '2d · Proposta', 'Fechamento'])
+    vi.useRealTimers()
+  })
+
+  it('reloads the stage days after moving', async () => {
+    mockApi()
+    const wrapper = await mountDeal()
+    STAGE_HISTORY = [{ stage_id: 3, entered_at: new Date().toISOString() }]
+
+    await stageButtons(wrapper)[2]!.trigger('click')
+    await flushPromises()
+
+    expect(stageButtons(wrapper)[2]!.text()).toBe('0d · Fechamento')
   })
 
   it('ignores a click on the current stage', async () => {
