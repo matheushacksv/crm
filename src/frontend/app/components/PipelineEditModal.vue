@@ -8,12 +8,21 @@
         </UFormField>
 
         <div>
-          <div class="mb-1 grid grid-cols-[1fr_9rem_2rem] gap-2 text-xs font-medium text-muted">
+          <div class="mb-1 grid grid-cols-[1.5rem_1fr_9rem_2rem] gap-2 text-xs font-medium text-muted">
+            <span />
             <span>Etapa</span>
             <span>Estagnação (dias)</span>
           </div>
           <ul class="space-y-2">
-            <li v-for="row in shownRows" :key="row.key" data-testid="stage-row">
+            <li
+              v-for="row in shownRows"
+              :key="row.key"
+              class="group relative"
+              :class="dragKey === row.key ? 'opacity-50' : ''"
+              data-testid="stage-row"
+              @dragover.prevent
+              @drop.prevent="dropOn(row)"
+            >
               <div
                 v-if="row.deleted"
                 class="flex flex-wrap items-center gap-2 rounded-md bg-elevated p-2 text-sm"
@@ -24,7 +33,21 @@
                 <USelect v-model="row.moveTo" :items="moveTargets(row)" size="sm" class="w-44" data-testid="stage-move-to" />
                 <UButton label="Desfazer" variant="link" size="sm" @click="row.deleted = false" />
               </div>
-              <div v-else class="grid grid-cols-[1fr_9rem_2rem] items-center gap-2">
+              <div v-else class="grid grid-cols-[1.5rem_1fr_9rem_2rem] items-center gap-2">
+                <!-- Drag to reorder; the arrow keys do the same from the keyboard. -->
+                <button
+                  type="button"
+                  draggable="true"
+                  class="flex cursor-grab items-center justify-center text-muted hover:text-default active:cursor-grabbing"
+                  :aria-label="`Mover etapa ${row.name} (setas para cima e para baixo)`"
+                  data-testid="stage-drag"
+                  @dragstart="onDragStart($event, row)"
+                  @dragend="dragKey = null"
+                  @keydown.up.prevent="shift(row, -1)"
+                  @keydown.down.prevent="shift(row, 1)"
+                >
+                  <UIcon name="i-lucide-grip-vertical" class="size-4" />
+                </button>
                 <UInput v-model="row.name" :maxlength="100" aria-label="Nome da etapa" data-testid="stage-name" />
                 <UInput
                   v-model="row.rotting"
@@ -44,6 +67,17 @@
                   @click="removeStage(row)"
                 />
               </div>
+              <!-- Shown while hovering the stage: adds a new one right below it. -->
+              <UButton
+                icon="i-lucide-plus"
+                color="neutral"
+                variant="soft"
+                size="xs"
+                :aria-label="`Adicionar etapa depois de ${row.name}`"
+                class="absolute -bottom-1 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 rounded-full p-0.5 opacity-0 transition-opacity group-hover:opacity-60 hover:opacity-100 focus-visible:opacity-100"
+                data-testid="stage-insert"
+                @click="addStage(row)"
+              />
             </li>
           </ul>
           <UButton
@@ -54,7 +88,7 @@
             size="sm"
             class="mt-2"
             data-testid="stage-new"
-            @click="addStage"
+            @click="addStage()"
           />
         </div>
 
@@ -166,8 +200,36 @@ const base = () => `/companies/${company.value!.id}`
 const pipelineUrl = () => `${base()}/pipelines/${props.pipeline.id}`
 
 let newKey = 0
-function addStage() {
-  rows.value.push({ key: `new-${newKey++}`, id: null, name: '', rotting: '', deleted: false, dealCount: 0 })
+/** A blank stage right after `after`, or at the end. */
+function addStage(after?: Row) {
+  const index = after ? rows.value.indexOf(after) + 1 : rows.value.length
+  rows.value.splice(index, 0, { key: `new-${newKey++}`, id: null, name: '', rotting: '', deleted: false, dealCount: 0 })
+}
+
+const dragKey = ref<string | null>(null)
+
+function onDragStart(event: DragEvent, row: Row) {
+  dragKey.value = row.key
+  // Firefox only starts a drag when data is set.
+  event.dataTransfer?.setData('text/plain', row.key)
+}
+
+function dropOn(target: Row) {
+  const from = rows.value.findIndex(r => r.key === dragKey.value)
+  dragKey.value = null
+  if (from < 0 || rows.value[from] === target) return
+  const [moved] = rows.value.splice(from, 1)
+  // Moving up lands before the target, moving down lands after it.
+  const to = rows.value.indexOf(target)
+  rows.value.splice(from > to ? to : to + 1, 0, moved!)
+}
+
+function shift(row: Row, step: -1 | 1) {
+  const from = rows.value.indexOf(row)
+  const to = from + step
+  if (to < 0 || to >= rows.value.length) return
+  rows.value.splice(from, 1)
+  rows.value.splice(to, 0, row)
 }
 
 // Only saved stages that stay can receive the deals.
@@ -221,12 +283,14 @@ async function save() {
     if (name.value.trim() !== props.pipeline.name) {
       await api.request(pipelineUrl(), { method: 'PATCH', body: { name: name.value.trim() } })
     }
-    // New stages first, so deleting the old ones never leaves the pipeline empty.
+    // New stages first (they land at the end), so deleting the old ones never leaves the pipeline empty.
+    const created = new Map<Row, number>()
     for (const row of aliveRows.value.filter(r => r.id === null)) {
-      await api.request(`${pipelineUrl()}/stages`, {
+      const stage = await api.request<EditStage>(`${pipelineUrl()}/stages`, {
         method: 'POST',
         body: { name: row.name.trim(), rotting_days: rottingDays(row) }
       })
+      created.set(row, stage.id)
     }
     for (const row of aliveRows.value.filter(r => r.id !== null)) {
       const saved = props.pipeline.stages.find(s => s.id === row.id)!
@@ -241,6 +305,12 @@ async function save() {
         method: 'DELETE',
         query: row.dealCount > 0 ? { move_to_stage_id: row.moveTo } : undefined
       })
+    }
+    // Saved order: the kept stages as they were, then the new ones. Anything else was dragged or inserted.
+    const order = aliveRows.value.map(r => r.id ?? created.get(r)!)
+    const saved = [...props.pipeline.stages.map(s => s.id).filter(id => order.includes(id)), ...created.values()]
+    if (order.join() !== saved.join()) {
+      await api.request(`${pipelineUrl()}/stages/order`, { method: 'PUT', body: { stage_ids: order } })
     }
     open.value = false
   }

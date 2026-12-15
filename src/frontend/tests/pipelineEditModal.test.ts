@@ -26,6 +26,7 @@ function mockApi(deals = 0) {
   request.mockImplementation((url: string, opts?: { method?: string }) => {
     if (url === '/companies/c1/deals') return { count: deals, next: null, previous: null, results: [] }
     if (url === `${URL}/duplicate`) return { ...PIPELINE, id: 9, name: 'Vendas (cópia)' }
+    if (url === `${URL}/stages`) return { id: 100 }
     if (opts?.method) return {}
     throw new Error(`unexpected ${url}`)
   })
@@ -109,6 +110,59 @@ describe('pipeline edit modal', () => {
       [`${URL}/stages/1`, { method: 'PATCH', body: { name: 'Lead', rotting_days: null } }],
       [`${URL}/stages/2`, { method: 'PATCH', body: { name: 'Proposta', rotting_days: null } }],
       [`${URL}/stages/3`, { method: 'PATCH', body: { name: 'Negociação', rotting_days: 7 } }]
+    ])
+  })
+
+  it('reorders the stages by dragging one onto another', async () => {
+    mockApi()
+    await mountModal()
+    const rows = () => all('stage-row')
+
+    all('stage-drag')[2]!.dispatchEvent(new Event('dragstart'))
+    rows()[0]!.dispatchEvent(new Event('drop'))
+    await flushPromises()
+    expect(all('stage-name').map(i => i.value)).toEqual(['Negociação', 'Qualificação', 'Proposta'])
+
+    all('stage-drag')[0]!.dispatchEvent(new Event('dragstart'))
+    rows()[1]!.dispatchEvent(new Event('drop'))
+    await flushPromises()
+    expect(all('stage-name').map(i => i.value)).toEqual(['Qualificação', 'Negociação', 'Proposta'])
+
+    all('stage-drag')[1]!.dispatchEvent(new Event('dragstart'))
+    rows()[1]!.dispatchEvent(new Event('drop'))
+    await flushPromises()
+    expect(all('stage-name').map(i => i.value)).toEqual(['Qualificação', 'Negociação', 'Proposta'])
+
+    await click(one('pipeline-save'))
+    expect(writes()).toEqual([[`${URL}/stages/order`, { method: 'PUT', body: { stage_ids: [1, 3, 2] } }]])
+  })
+
+  it('moves a stage with the arrow keys', async () => {
+    mockApi()
+    await mountModal()
+
+    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+    await flushPromises()
+    expect(all('stage-name').map(i => i.value)).toEqual(['Qualificação', 'Proposta', 'Negociação'])
+
+    all('stage-drag')[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    all('stage-drag')[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    await flushPromises()
+    expect(all('stage-name').map(i => i.value)).toEqual(['Proposta', 'Qualificação', 'Negociação'])
+  })
+
+  it('inserts a stage between two others from the + under a stage', async () => {
+    mockApi()
+    await mountModal()
+
+    await click(all('stage-insert')[0]!)
+    await type(all('stage-name')[1]!, 'Contato')
+    await click(one('pipeline-save'))
+
+    expect(writes()).toEqual([
+      [`${URL}/stages`, { method: 'POST', body: { name: 'Contato', rotting_days: null } }],
+      [`${URL}/stages/order`, { method: 'PUT', body: { stage_ids: [1, 100, 2, 3] } }]
     ])
   })
 
