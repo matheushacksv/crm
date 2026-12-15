@@ -42,6 +42,7 @@ class Deal(TenantModel, ActivityFields):
     stage = models.ForeignKey("pipelines.Stage", on_delete=models.PROTECT, related_name="deals")
     status = models.CharField(max_length=4, choices=DealStatus, default=DealStatus.OPEN)
     lost_reason = models.CharField(max_length=255, blank=True)  # free text; a list comes later
+    lost_note = models.TextField(blank=True)
     won_at = _system_when()
     lost_at = _system_when()
     closed_at = _system_when()
@@ -67,6 +68,19 @@ class Deal(TenantModel, ActivityFields):
                 violation_error_message="A deal needs a person or a corporation.",
             ),
         ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class LostReason(TenantModel):
+    """A reason a company picks when it marks a deal as lost (configurable per company)."""
+
+    name = models.CharField(max_length=255)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "pk"]
 
     def __str__(self) -> str:
         return self.name

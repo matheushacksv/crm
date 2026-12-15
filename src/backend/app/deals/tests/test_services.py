@@ -341,6 +341,15 @@ class TestStatus:
         assert (d.won_at, d.lost_reason) == (None, "Too pricey")
         assert update(team, deal, status="lost").status == DealStatus.LOST  # no change
 
+    def test_lost_note_with_lost_only_and_cleared_on_reopen(self, team, deal):
+        for status in ("open", "won"):
+            with pytest.raises(InvalidData, match="lost_note is only allowed"):
+                update(team, deal, status=status, lost_note="x")
+        d = update(team, deal, status="lost", lost_note="  Went with X ")
+        assert d.lost_note == "Went with X"
+        assert update(team, deal, lost_note="later").lost_note == "later"
+        assert update(team, deal, status="open").lost_note == ""
+
     def test_same_status_keeps_dates(self, team, deal):
         d = update(team, deal, status="won")
         again = update(team, deal, status="won", name="renamed")

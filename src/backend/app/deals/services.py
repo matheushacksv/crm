@@ -18,9 +18,9 @@ from django.utils import timezone
 from app.activities.models import Activity
 from app.activities.services import follow_deal_links
 from app.common.exceptions import Conflict, InvalidData, NotFound
-from app.companies.models import Membership
+from app.companies.models import Company, Membership
 from app.corporations.models import Corporation
-from app.deals.models import Currency, Deal, DealStatus
+from app.deals.models import Currency, Deal, DealStatus, LostReason
 from app.people.models import Person
 from app.pipelines.models import Pipeline, Stage
 from app.tags.models import Tag, TagEntity
@@ -39,7 +39,20 @@ DEAL_FIELDS = frozenset(
         "tag_ids",
         "status",
         "lost_reason",
+        "lost_note",
     }
+)
+
+# Seeded into every new company, in display order.
+DEFAULT_LOST_REASONS = (
+    "Preço",
+    "Concorrência",
+    "Sem resposta",
+    "Sem orçamento",
+    "Sem interesse",
+    "Momento errado",
+    "Desqualificado",
+    "Outro",
 )
 
 
@@ -222,11 +235,13 @@ def create_deal(
     return get_deal(actor, deal.pk)
 
 
-def _apply_status(deal: Deal, status: str, lost_reason: str | None) -> None:
+def _apply_status(deal: Deal, status: str, lost_reason: str | None, lost_note: str | None) -> None:
     if status not in DealStatus.values:
         raise InvalidData("Invalid status.")
     if lost_reason is not None and status != DealStatus.LOST:
         raise InvalidData("lost_reason is only allowed for lost deals.")
+    if lost_note is not None and status != DealStatus.LOST:
+        raise InvalidData("lost_note is only allowed for lost deals.")
     if status != deal.status:
         now = timezone.now()
         deal.status = DealStatus(status)
@@ -234,8 +249,11 @@ def _apply_status(deal: Deal, status: str, lost_reason: str | None) -> None:
         deal.lost_at = now if status == DealStatus.LOST else None
         deal.closed_at = None if status == DealStatus.OPEN else now
         deal.lost_reason = ""
+        deal.lost_note = ""
     if lost_reason is not None:
         deal.lost_reason = lost_reason.strip()
+    if lost_note is not None:
+        deal.lost_note = lost_note.strip()
 
 
 @transaction.atomic
@@ -266,7 +284,9 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
         _check_owner(actor, fields["owner_id"])
         deal.owner_id = fields["owner_id"]
     tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
-    _apply_status(deal, fields.get("status", deal.status), fields.get("lost_reason"))
+    _apply_status(
+        deal, fields.get("status", deal.status), fields.get("lost_reason"), fields.get("lost_note")
+    )
     with pghistory.context(user=actor.user_id):
         deal.save()
     if tags is not None:
@@ -302,3 +322,15 @@ def restore_deal(deal: Deal) -> None:
         raise Conflict("Restore the person or corporation first.")
     deal.restore()
     _refresh_for(deal)
+
+
+def list_lost_reasons(actor: Membership) -> QuerySet[LostReason]:
+    return LostReason.objects.for_tenant(actor)
+
+
+def create_default_lost_reasons(company: Company) -> list[LostReason]:
+    """Staff-level (no actor): seed a new company's lost reasons."""
+    return [
+        LostReason.objects.create(company=company, name=name, position=position)
+        for position, name in enumerate(DEFAULT_LOST_REASONS)
+    ]

@@ -40,6 +40,7 @@ class DealPatch(Schema):
     tag_ids: list[int] | None = None
     status: DealStatus | None = None
     lost_reason: LostReason | None = None
+    lost_note: str | None = None
 
     @model_validator(mode="after")
     def _reject_null(self) -> "DealPatch":
@@ -66,6 +67,7 @@ class DealOut(Schema):
     currency: str
     status: str
     lost_reason: str
+    lost_note: str
     pipeline_id: int
     stage_id: int
     person_id: int | None
@@ -112,6 +114,11 @@ class DealOut(Schema):
     @staticmethod
     def resolve_owner_name(obj):
         return (obj.owner.name or obj.owner.email) if obj.owner else None
+
+
+class LostReasonOut(Schema):
+    id: int
+    name: str
 
 
 class StageSummaryOut(Schema):
