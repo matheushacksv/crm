@@ -1,6 +1,7 @@
 from decimal import Decimal
 from typing import Any
 
+import pghistory
 from django.db import models
 
 from app.common.metrics import ActivityFields
@@ -21,6 +22,15 @@ def _system_when() -> Any:
     return models.DateTimeField(null=True, blank=True, editable=False)
 
 
+# Every stage a deal enters (on create and on each move), with who moved it in the event's
+# context ("user"): the deal page shows the time spent in each stage from it.
+@pghistory.track(
+    pghistory.InsertEvent("created"),
+    pghistory.UpdateEvent("moved"),
+    fields=["pipeline", "stage"],
+    model_name="DealStageEvent",
+    obj_field=pghistory.ObjForeignKey(related_name="stage_events"),
+)
 class Deal(TenantModel, ActivityFields):
     # Activity metrics come from `ActivityFields`; maintained once activities/e-mails exist.
     name = models.CharField(max_length=255)

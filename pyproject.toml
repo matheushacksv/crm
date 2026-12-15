@@ -17,6 +17,7 @@ dependencies = [
     "gunicorn>=23.0.0",
     "whitenoise>=6.9.0",
     "django-cors-headers>=4.9.0",
+    "django-pghistory>=3.9.2",
 ]
 
 [dependency-groups]

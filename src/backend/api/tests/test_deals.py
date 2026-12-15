@@ -516,3 +516,27 @@ class TestSummary:
         ]
         assert client.get(summary_url(company), {"status": "won"}).json() == []
         assert client.get(summary_url(company), {"status": "bogus"}).status_code == 422
+
+
+class TestStageHistory:
+    def url(self, company, deal):
+        return f"{detail_url(company, deal)}/stage-history"
+
+    def test_needs_a_token(self, client, company, deal):
+        assert client.get(self.url(company, deal)).status_code == 401
+
+    @pytest.mark.parametrize("role", ALL_ROLES)
+    def test_lists_each_stage_entered(self, as_, team, company, deal, pipe, role):
+        _, (new, won) = pipe
+        patch(as_("owner"), company, deal, {"stage_id": won.pk})
+
+        response = as_(role).get(self.url(company, deal))
+
+        assert response.status_code == 200
+        body = response.json()
+        assert [e["stage_id"] for e in body] == [new.pk, won.pk]
+        assert set(body[0]) == {"stage_id", "entered_at"}
+
+    def test_other_tenant_and_stranger_get_404(self, as_, stranger, company, other_tenant, deal):
+        assert as_("owner").get(self.url(company, other_tenant["deal"])).status_code == 404
+        assert stranger.get(self.url(company, deal)).status_code == 404

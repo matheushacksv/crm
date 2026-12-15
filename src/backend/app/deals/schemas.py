@@ -1,6 +1,6 @@
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 from ninja import FilterLookup, Schema
 from pydantic import Field, StringConstraints, model_validator
@@ -48,6 +48,15 @@ class DealPatch(Schema):
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null.")
         return self
+
+
+class StageEntryOut(Schema):
+    stage_id: int
+    entered_at: datetime
+
+    @staticmethod
+    def resolve_entered_at(obj: Any) -> datetime:
+        return obj.pgh_created_at
 
 
 class DealOut(Schema):

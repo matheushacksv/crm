@@ -61,6 +61,8 @@ INSTALLED_APPS = [
     "ninja_jwt",
     "ninja_jwt.token_blacklist",
     "corsheaders",
+    "pgtrigger",
+    "pghistory",
     # Local apps
     "app.accounts",
     "app.companies",

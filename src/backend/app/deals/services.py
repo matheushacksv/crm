@@ -9,6 +9,8 @@ from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any
 
+import pghistory
+from django.apps import apps
 from django.db import transaction
 from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery, Sum
 from django.utils import timezone
@@ -172,6 +174,14 @@ def get_deal(actor: Membership, deal_id: int) -> Deal:
     return deal
 
 
+def stage_history(actor: Membership, deal_id: int) -> QuerySet[Any]:
+    """Each stage the deal entered, oldest first (from its pghistory stage events)."""
+    deal = get_deal(actor, deal_id)
+    # pghistory builds the event model at runtime, so it's looked up rather than imported.
+    events = apps.get_model("deals", "DealStageEvent").objects
+    return events.filter(pgh_obj=deal).order_by("pgh_created_at", "pgh_id")
+
+
 @transaction.atomic
 def create_deal(
     *,
@@ -194,18 +204,19 @@ def create_deal(
     owner_id = owner_id if owner_id is not None else actor.user_id
     _check_owner(actor, owner_id)
     tags = _check_tags(actor, tag_ids)
-    deal = Deal.objects.create(
-        company=actor.company,
-        name=name,
-        value=value,
-        currency=currency,
-        pipeline_id=pipeline_id,
-        stage_id=stage_id,
-        person_id=person_id,
-        corporation_id=corporation_id,
-        owner_id=owner_id,
-        stage_changed_at=timezone.now(),
-    )
+    with pghistory.context(user=actor.user_id):
+        deal = Deal.objects.create(
+            company=actor.company,
+            name=name,
+            value=value,
+            currency=currency,
+            pipeline_id=pipeline_id,
+            stage_id=stage_id,
+            person_id=person_id,
+            corporation_id=corporation_id,
+            owner_id=owner_id,
+            stage_changed_at=timezone.now(),
+        )
     deal.tags.set(tags)
     _refresh_for(deal)
     return get_deal(actor, deal.pk)
@@ -256,7 +267,8 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
         deal.owner_id = fields["owner_id"]
     tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
     _apply_status(deal, fields.get("status", deal.status), fields.get("lost_reason"))
-    deal.save()
+    with pghistory.context(user=actor.user_id):
+        deal.save()
     if tags is not None:
         deal.tags.set(tags)
     _refresh_counters(

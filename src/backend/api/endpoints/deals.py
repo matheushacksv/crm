@@ -10,7 +10,14 @@ from api.endpoints.base import BaseController
 from api.listing import listing
 from app.companies import services as companies
 from app.deals import services
-from app.deals.schemas import DealFilter, DealIn, DealOut, DealPatch, StageSummaryOut
+from app.deals.schemas import (
+    DealFilter,
+    DealIn,
+    DealOut,
+    DealPatch,
+    StageEntryOut,
+    StageSummaryOut,
+)
 
 
 @api_controller("/companies", tags=["deals"], permissions=[IsAuthenticated])
@@ -56,6 +63,15 @@ class DealController(BaseController):
     def get_deal(self, company_id: UUID, deal_id: int):
         actor = companies.get_membership(self.current_user, company_id)
         return services.get_deal(actor, deal_id)
+
+    @route.get(
+        "/{company_id}/deals/{deal_id}/stage-history",
+        response=list[StageEntryOut],
+        url_name="deal-stage-history",
+    )
+    def stage_history(self, company_id: UUID, deal_id: int):
+        actor = companies.get_membership(self.current_user, company_id)
+        return services.stage_history(actor, deal_id)
 
     @route.patch("/{company_id}/deals/{deal_id}", response=DealOut, url_name="deal-update")
     def update_deal(self, company_id: UUID, deal_id: int, payload: DealPatch):

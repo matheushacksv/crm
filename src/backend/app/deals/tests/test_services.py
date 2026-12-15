@@ -1,6 +1,10 @@
+import importlib
 from decimal import Decimal
 
 import pytest
+from django.apps import apps
+from django.db import connection
+from pghistory.models import Context
 
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Company, Role
@@ -453,3 +457,64 @@ class TestSummarize:
             {"stage_id": stages[0].pk, "count": 1, "total_value": Decimal("10.00")}
         ]
         assert services.summarize_deals(outsider) == []
+
+
+# ---------- stage history (pghistory) ----------
+
+backfill = importlib.import_module("app.deals.migrations.0003_backfill_stage_events")
+
+
+def events(deal):
+    return apps.get_model("deals", "DealStageEvent").objects.filter(pgh_obj=deal).order_by("pgh_id")
+
+
+def test_creating_and_moving_record_the_stage_and_who(team, deal, pipe):
+    pipeline, (new, won) = pipe
+    member = team["member"]
+
+    services.update_deal(actor=member, deal_id=deal.pk, name="Renamed", value=Decimal("10"))
+    services.update_deal(actor=member, deal_id=deal.pk, stage_id=won.pk)
+    services.update_deal(actor=team["owner"], deal_id=deal.pk, stage_id=new.pk)
+
+    rows = [(e.pgh_label, e.stage_id, e.pipeline_id) for e in events(deal)]
+    assert rows == [
+        ("created", new.pk, pipeline.pk),
+        ("moved", won.pk, pipeline.pk),
+        ("moved", new.pk, pipeline.pk),
+    ]
+    users = [Context.objects.get(pk=e.pgh_context_id).metadata["user"] for e in events(deal)]
+    assert users == [team["owner"].user_id, member.user_id, team["owner"].user_id]
+
+
+def test_counter_updates_are_not_moves(deal):
+    Deal.objects.filter(pk=deal.pk).update(activities_count=3)
+    assert events(deal).count() == 1
+
+
+def test_stage_history_lists_entries_oldest_first(team, deal, pipe):
+    _, (new, won) = pipe
+    services.update_deal(actor=team["owner"], deal_id=deal.pk, stage_id=won.pk)
+
+    history = list(services.stage_history(team["member"], deal.pk))
+
+    assert [e.stage_id for e in history] == [new.pk, won.pk]
+    assert history[0].pgh_created_at <= history[1].pgh_created_at
+
+
+def test_stage_history_of_another_tenant_is_not_found(outsider, deal):
+    with pytest.raises(NotFound):
+        services.stage_history(outsider, deal.pk)
+
+
+def test_backfill_gives_old_deals_their_current_stage(team, deal, pipe):
+    pipeline, (new, _) = pipe
+    events(deal).delete()
+    Deal.objects.filter(pk=deal.pk).update(stage_changed_at=None)
+
+    with connection.cursor() as cursor:
+        cursor.execute(backfill.BACKFILL)
+        cursor.execute(backfill.BACKFILL)  # deals that have events are skipped
+
+    (event,) = events(deal)
+    assert (event.pgh_label, event.stage_id, event.pipeline_id) == ("created", new.pk, pipeline.pk)
+    assert event.pgh_created_at == Deal.objects.get(pk=deal.pk).created_at
