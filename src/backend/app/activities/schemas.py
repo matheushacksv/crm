@@ -1,6 +1,7 @@
 from datetime import date, datetime, time
 from typing import Annotated, Literal
 
+from django.db.models import Q
 from ninja import FilterLookup, Schema
 from pydantic import Field, StringConstraints, model_validator
 
@@ -155,6 +156,10 @@ class ActivityFilter(TenantFilter):
     due_after: Annotated[date | None, FilterLookup("due_date__gte")] = None
     due_before: Annotated[date | None, FilterLookup("due_date__lte")] = None
     remind_before: Annotated[datetime | None, FilterLookup("remind_at__lte")] = None
+    pinned: bool | None = None
+
+    def filter_pinned(self, value: bool | None) -> Q:
+        return Q() if value is None else Q(pinned_at__isnull=not value)
 
 
 class ReminderSnoozeIn(Schema):

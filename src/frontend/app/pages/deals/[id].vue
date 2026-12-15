@@ -163,7 +163,7 @@
                 </ul>
               </CollapsibleSection>
 
-              <CollapsibleSection title="Histórico" :count="history.length" data-testid="history">
+              <CollapsibleSection title="Histórico" :count="activities.historyCount" data-testid="history">
                 <p v-if="!history.length" class="text-sm text-muted">
                   Nada no histórico ainda.
                 </p>
@@ -178,6 +178,18 @@
                     @toggle-pin="togglePin"
                   />
                 </ul>
+                <UButton
+                  v-if="history.length < activities.historyCount"
+                  label="Carregar mais"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  block
+                  class="mt-2"
+                  :loading="loadingMore"
+                  data-testid="history-more"
+                  @click="loadMoreHistory"
+                />
               </CollapsibleSection>
             </div>
           </UCard>
@@ -331,25 +343,51 @@ const daysIn = computed(() => {
 })
 
 
+const HISTORY_PAGE = 20
+
+function activitiesPage(query: Record<string, unknown>) {
+  return api.request<Page<Activity>>(`/companies/${company.value!.id}/activities`, { query: { deal_id: dealId.value, ...query } })
+}
+
+// The history (done ones, latest first) comes a page at a time; "Carregar mais" appends the next.
+// shortcut: open and pinned load up to 100 each; page them too if a deal ever has more.
 const { data: activities, refresh: refreshActivities } = useAsyncData(
   () => `deal-activities-${dealId.value}`,
   async () => {
-    if (!company.value) return []
-    const page = await api.request<Page<Activity>>(`/companies/${company.value.id}/activities`, {
-      query: { deal_id: dealId.value, page_size: 100 }
-    })
-    return page.results
+    if (!company.value) return { open: [], pinned: [], history: [], historyCount: 0, historyPage: 0 }
+    const [open, pinned, done] = await Promise.all([
+      activitiesPage({ done: false, page_size: 100 }),
+      activitiesPage({ pinned: true, page_size: 100 }),
+      activitiesPage({ done: true, ordering: '-due', page_size: HISTORY_PAGE })
+    ])
+    return { open: open.results, pinned: pinned.results, history: done.results, historyCount: done.count, historyPage: 1 }
   },
-  { watch: [company], default: () => [] }
+  { watch: [company], default: () => ({ open: [], pinned: [], history: [], historyCount: 0, historyPage: 0 }) }
 )
+
+const loadingMore = ref(false)
+
+async function loadMoreHistory() {
+  loadingMore.value = true
+  try {
+    const page = activities.value.historyPage + 1
+    const done = await activitiesPage({ done: true, ordering: '-due', page_size: HISTORY_PAGE, page })
+    activities.value = { ...activities.value, history: [...activities.value.history, ...done.results], historyCount: done.count, historyPage: page }
+  }
+  catch (err) {
+    toast.add({ title: 'Não foi possível carregar o histórico', description: apiErrorMessage(err), color: 'error' })
+  }
+  finally {
+    loadingMore.value = false
+  }
+}
 
 // Every card shows its details when on; the sections fold on their own.
 const expanded = ref(false)
-const openActivities = computed(() => activities.value.filter(a => !a.done))
-// Latest first: the API lists by due date.
-const history = computed(() => activities.value.filter(a => a.done).reverse())
+const openActivities = computed(() => activities.value.open)
+const history = computed(() => activities.value.history)
 // Pinned ones also stay in their own list; the latest pinned on top.
-const focus = computed(() => activities.value.filter(a => a.pinned_at).sort((a, b) => b.pinned_at!.localeCompare(a.pinned_at!)))
+const focus = computed(() => [...activities.value.pinned].sort((a, b) => b.pinned_at!.localeCompare(a.pinned_at!)))
 
 const activityOpen = ref(false)
 const editing = ref<Activity | null>(null)
