@@ -7,7 +7,13 @@ from typing import Any
 import pytest
 from django.test import Client, override_settings
 
-from core.env import cache_settings, cors_allowed_origins, mailers_setting, security_settings
+from core.env import (
+    cache_settings,
+    channel_layer_settings,
+    cors_allowed_origins,
+    mailers_setting,
+    security_settings,
+)
 
 MANAGE_PY = Path(__file__).resolve().parents[2] / "manage.py"
 
@@ -174,3 +180,19 @@ def test_cache_is_per_process_memory_without_redis_url():
     assert cache_settings(make_env())["default"]["BACKEND"] == (
         "django.core.cache.backends.locmem.LocMemCache"
     )
+
+
+def test_channel_layer_is_redis_when_redis_url_is_set():
+    env = make_env({"REDIS_URL": "redis://redis:6379/0"})
+    assert channel_layer_settings(env) == {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {"hosts": ["redis://redis:6379/0"]},
+        }
+    }
+
+
+def test_channel_layer_is_in_memory_without_redis_url():
+    assert channel_layer_settings(make_env()) == {
+        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+    }

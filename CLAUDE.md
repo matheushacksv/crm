@@ -32,7 +32,8 @@ Split multi-part work and delegate it to subagents instead of doing everything o
 - **PostgreSQL 19** (runs locally via `docker compose`, service `db`)
 - **uv** for dependencies (`pyproject.toml` + `uv.lock` at repo root; the project is not a package: `package = false`)
 - Config via `python-decouple`: reads env vars first, then `src/backend/.env` (template: `.env.example`)
-- Production: Gunicorn + WhiteNoise, multi-stage Alpine Docker image (`src/backend/Dockerfile`)
+- Real-time: **Django Channels** (daphne in dev, channels-redis in production)
+- Production: Gunicorn (WSGI, gthread) + WhiteNoise for the API; a separate `realtime` service (same image, Uvicorn, ASGI) for WebSockets. Multi-stage Alpine Docker image (`src/backend/Dockerfile`)
 - Quality: pytest + pytest-django + pytest-cov, ruff, mypy (django-stubs + pydantic plugin)
 
 ## Commands (always from the repo root)
@@ -71,7 +72,8 @@ src/backend/                      # Django root (pythonpath for tests and mypy)
     companies/                    # Company (tenant), Membership (role), tenancy.py (TenantModel)
     <app>/{models,schemas,services,admin}.py + tests/
   conftest.py                     # shared fixtures
-  cmd/django_entrypoint.sh        # migrate + collectstatic + gunicorn (container)
+  cmd/django_entrypoint.sh        # migrate + collectstatic + gunicorn WSGI (backend container)
+  cmd/realtime_entrypoint.sh      # uvicorn, WebSockets only, no access log (realtime container)
 ```
 
 ## Layered architecture (mandatory)
@@ -179,6 +181,13 @@ Strict hierarchy: **owner (3) > admin (2) > member (1)**.
 - **CORS** (`django-cors-headers`, first middleware): only `/api/` is exposed, Bearer auth so no credentials. Origins from `CORS_ALLOWED_ORIGINS` (default with `DEBUG=True`: the Nuxt dev server `http://localhost:3000`; production: none unless set).
 - **Health**: `/api/health` is readiness (checks the DB, 503 when down; used by the Docker HEALTHCHECK), `/api/health/live` is liveness (no DB).
 - **Dependencies**: `django-ninja` is pinned `<1.8` until ninja-extra supports it (1.8 breaks `/api/docs`; `api/tests/test_docs.py` guards it).
+
+## Real-time (`app/realtime`)
+- The server only **pushes short "something changed" events**; clients refetch over the REST API. One channel-layer group per company (`realtime.services.company_group`).
+- After a write, services call `realtime.services.notify(company_id, kind, **ids)`: it sends on commit (`transaction.on_commit`) and never raises (a failed push only logs a warning).
+- WebSocket: `/ws/companies/<company_id>/`, with the access JWT as a subprotocol (`new WebSocket(url, ["bearer", token])`, never in the URL: it would land in logs) (`core/asgi.py`, `app/realtime/consumers.py`). Anonymous users, non-members and inactive companies are refused; allowed origins follow `ALLOWED_HOSTS`. Client messages are ignored.
+- `CHANNEL_LAYERS` (`core/env.py: channel_layer_settings`): Redis when `REDIS_URL` is set (required with several workers/instances), else in memory. Tests always use the in-memory layer (autouse fixture).
+- **Two processes in production**: `backend` (WSGI, the API; it only *publishes* events to Redis) and `realtime` (ASGI, port 8001, holds the WebSockets). Don't serve the API through ASGI: Django runs sync views one at a time per ASGI process (thread-sensitive), so it would cap concurrency at the worker count. The proxy routes `/ws/` to `realtime` (forwarding WebSocket upgrades) and the rest to `backend`. In dev, `runserver` serves both through daphne.
 
 ## Known gaps (before production)
 - Changing a password from the Django admin doesn't revoke refresh tokens (only the API service does).

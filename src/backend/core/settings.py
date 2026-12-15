@@ -3,7 +3,13 @@ from pathlib import Path
 
 from decouple import Csv, config
 
-from core.env import cache_settings, cors_allowed_origins, mailers_setting, security_settings
+from core.env import (
+    cache_settings,
+    channel_layer_settings,
+    cors_allowed_origins,
+    mailers_setting,
+    security_settings,
+)
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -49,6 +55,7 @@ CSRF_TRUSTED_ORIGINS = _security["CSRF_TRUSTED_ORIGINS"]
 # Application definition
 
 INSTALLED_APPS = [
+    "daphne",  # first: runserver serves ASGI + WebSockets
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -56,6 +63,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     # Third party
+    "channels",
     "ninja",
     "ninja_extra",
     "ninja_jwt",
@@ -73,6 +81,7 @@ INSTALLED_APPS = [
     "app.deals",
     "app.customfields",
     "app.activities",
+    "app.realtime",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -206,6 +215,10 @@ NINJA_JWT = {
 
 # Redis when REDIS_URL is set (needed with several workers/instances); memory otherwise.
 CACHES = cache_settings(config)
+
+ASGI_APPLICATION = "core.asgi.application"
+# Redis when REDIS_URL is set (needed with several workers/instances); in memory otherwise.
+CHANNEL_LAYERS = channel_layer_settings(config)
 
 # Rates are "<count>/<period>" (s, m, h, d), keyed by client IP.
 THROTTLE_LOGIN = config("THROTTLE_LOGIN", default="10/min")  # token pair + refresh
