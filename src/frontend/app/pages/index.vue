@@ -5,6 +5,40 @@
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
+        <template v-if="company && !editing" #right>
+          <USelect
+            :model-value="pipeline?.id"
+            :items="pipelines"
+            value-key="id"
+            label-key="name"
+            size="sm"
+            class="w-56"
+            aria-label="Funil"
+            data-testid="pipeline-picker"
+            @update:model-value="pipelineId = $event"
+          />
+          <template v-if="canCustomize">
+            <UTooltip v-if="pipeline" text="Editar funil">
+              <UButton
+                icon="i-lucide-pencil"
+                color="neutral"
+                variant="ghost"
+                aria-label="Editar funil"
+                data-testid="edit-pipeline"
+                @click="editing = true"
+              />
+            </UTooltip>
+            <UDropdownMenu :items="menuItems" :content="{ align: 'end' }">
+              <UButton
+                icon="i-lucide-ellipsis-vertical"
+                color="neutral"
+                variant="ghost"
+                aria-label="Mais opções"
+                data-testid="funnel-menu"
+              />
+            </UDropdownMenu>
+          </template>
+        </template>
       </UDashboardNavbar>
     </template>
 
@@ -27,43 +61,6 @@
       />
 
       <template v-else>
-        <div class="flex items-center gap-1">
-          <USelect
-            :model-value="pipeline?.id"
-            :items="pipelines"
-            value-key="id"
-            label-key="name"
-            size="sm"
-            class="w-56"
-            aria-label="Funil"
-            data-testid="pipeline-picker"
-            @update:model-value="pipelineId = $event"
-          />
-          <UTooltip v-if="canCustomize && pipeline" text="Editar funil">
-            <UButton
-              icon="i-lucide-pencil"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              aria-label="Editar funil"
-              data-testid="edit-pipeline"
-              @click="editing = true"
-            />
-          </UTooltip>
-          <UTooltip v-if="canCustomize" text="Personalizar cards">
-            <UButton
-              icon="i-lucide-settings"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              class="ms-auto"
-              aria-label="Personalizar cards"
-              data-testid="customize-cards"
-              @click="settingsOpen = true"
-            />
-          </UTooltip>
-        </div>
-
         <UAlert
           v-if="error || boardError"
           color="error"
@@ -202,6 +199,7 @@ const { company } = useCompany()
 const layout = computed(() => company.value?.deal_card ?? DEFAULT_DEAL_CARD)
 const canCustomize = computed(() => company.value?.role === 'owner' || company.value?.role === 'admin')
 const settingsOpen = ref(false)
+const menuItems = [{ label: 'Mudar layout dos cards', icon: 'i-lucide-layout-template', onSelect: () => { settingsOpen.value = true } }]
 const hoverCard = useTemplateRef('hoverCard')
 
 const { data: pipelines, status, error } = await useAsyncData(

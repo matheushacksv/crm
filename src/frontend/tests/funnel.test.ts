@@ -4,6 +4,7 @@ import UApp from '@nuxt/ui/components/App.vue'
 import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import USelect from '@nuxt/ui/components/Select.vue'
+import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import IndexPage from '~/pages/index.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
 import DealCardSettingsModal from '~/components/DealCardSettingsModal.vue'
@@ -206,11 +207,14 @@ describe('funnel page', () => {
     expect(icons.map(i => i.attributes('data-status'))).toEqual(['none', 'overdue'])
   })
 
-  it('lets owners and admins open the card settings', async () => {
+  it('lets owners and admins open the card layout from the ⋯ menu', async () => {
     mockApi()
     const wrapper = await mountBoard()
 
-    await wrapper.find('[data-testid="customize-cards"]').trigger('click')
+    const items = wrapper.findComponent(UDropdownMenu).props('items') as { label: string, onSelect: () => void }[]
+    expect(items.map(i => i.label)).toEqual(['Mudar layout dos cards'])
+    items[0]!.onSelect()
+    await flushPromises()
 
     expect(wrapper.findComponent(DealCardSettingsModal).props('open')).toBe(true)
   })
@@ -258,7 +262,8 @@ describe('funnel page', () => {
     mockApi()
     const wrapper = await mountBoard()
 
-    expect(wrapper.find('[data-testid="customize-cards"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="funnel-menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pipeline-picker"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="edit-pipeline"]').exists()).toBe(false)
     expect(wrapper.findComponent(DealCardSettingsModal).exists()).toBe(false)
   })
