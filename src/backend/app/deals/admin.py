@@ -3,7 +3,7 @@ from django.contrib import admin
 
 from app.common.metrics import ActivityFields
 from app.deals import services
-from app.deals.models import Deal
+from app.deals.models import Deal, LostReason
 from app.pipelines.admin import DeletedFilter, SoftDeleteAdmin
 
 ACTIVITY_FIELDS = tuple(f.name for f in ActivityFields._meta.fields)
@@ -41,6 +41,7 @@ class DealAdmin(SoftDeleteAdmin):
         "currency",
         "status",
         "lost_reason",
+        "lost_note",
         "person",
         "corporation",
         "tag_names",
@@ -65,3 +66,16 @@ class DealAdmin(SoftDeleteAdmin):
     @admin.display(description="tags")
     def tag_names(self, obj):
         return ", ".join(t.name for t in obj.tags.all())
+
+
+@admin.register(LostReason)
+class LostReasonAdmin(admin.ModelAdmin):
+    exclude = ("owner",)  # config records have no owner
+    list_display = ("name", "position", "company")
+    search_fields = ("name", "company__name")
+    list_filter = ("company",)
+    list_select_related = ("company",)
+    readonly_fields = ("created_at", "updated_at", "deleted_at")
+
+    def has_delete_permission(self, request, obj=None):
+        return False  # removing reasons comes with the settings page, through a service

@@ -7,6 +7,7 @@ from app.accounts.models import User
 from app.activities.services import create_default_activity_types
 from app.common.exceptions import Conflict, NotAllowed, NotFound
 from app.companies.models import Company, Membership, Role
+from app.deals.services import create_default_lost_reasons
 from app.pipelines.services import create_default_pipeline
 
 # ---------- Queries (tenant resolution) ----------
@@ -57,6 +58,7 @@ def create_company(*, owner: User, name: str) -> Membership:
     membership = Membership.objects.create(user=owner, company=company, role=Role.OWNER)
     create_default_pipeline(company)
     create_default_activity_types(company)
+    create_default_lost_reasons(company)
     return membership
 
 

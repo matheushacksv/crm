@@ -4,8 +4,8 @@ from django.urls import reverse
 
 from app.corporations import services as corp_services
 from app.deals import services
-from app.deals.admin import DealAdmin
-from app.deals.models import Deal
+from app.deals.admin import DealAdmin, LostReasonAdmin
+from app.deals.models import Deal, LostReason
 from app.people import services as people_services
 from app.pipelines import services as pipeline_services
 from app.tags import services as tag_services
@@ -43,6 +43,21 @@ def action(client, name, objs):
 
 def test_registration():
     assert isinstance(admin.site._registry[Deal], DealAdmin)
+
+
+def test_lost_reason_admin(admin_client, company):
+    assert isinstance(admin.site._registry[LostReason], LostReasonAdmin)
+    reason = LostReason.objects.create(company=company, name="Preço")
+    changelist = reverse("admin:deals_lostreason_changelist")
+    assert admin_client.get(changelist).status_code == 200
+    assert (
+        admin_client.get(reverse("admin:deals_lostreason_change", args=[reason.pk])).status_code
+        == 200
+    )
+    result = admin_client.get(changelist, {"q": "Preç"}).context["cl"]
+    assert list(result.result_list) == [reason]
+    delete = reverse("admin:deals_lostreason_delete", args=[reason.pk])
+    assert admin_client.get(delete).status_code == 403
 
 
 def test_pages_load_and_add_disabled(admin_client, deal):

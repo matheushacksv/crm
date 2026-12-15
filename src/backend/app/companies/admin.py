@@ -7,6 +7,7 @@ from django.forms.models import BaseInlineFormSet
 from app.activities.services import create_default_activity_types
 from app.companies import services
 from app.companies.models import Company, Membership, Role
+from app.deals.services import create_default_lost_reasons
 from app.pipelines.services import create_default_pipeline
 
 OWNER_LOCKED = (
@@ -107,6 +108,7 @@ class CompanyAdmin(admin.ModelAdmin):
         if not change:
             create_default_pipeline(obj)
             create_default_activity_types(obj)
+            create_default_lost_reasons(obj)
 
     def save_formset(self, request, form, formset, change):
         instances = formset.save(commit=False)

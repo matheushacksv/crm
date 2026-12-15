@@ -28,6 +28,7 @@ SHAPE = {
     "currency",
     "status",
     "lost_reason",
+    "lost_note",
     "pipeline_id",
     "stage_id",
     "person_id",
@@ -389,6 +390,8 @@ class TestDetailUpdateDelete:
             {"tag_ids": None},
             {"status": None},
             {"lost_reason": None},
+            {"lost_note": None},
+            {"lost_note": "too early"},  # deal is open
             {"name": ""},
             {"value": "-1"},
             {"value": "1.234"},
@@ -436,16 +439,17 @@ class TestDetailUpdateDelete:
         assert won["won_at"]
         assert won["closed_at"]
         assert won["lost_at"] is None
-        body = {"status": "lost", "lost_reason": " Too pricey "}
+        body = {"status": "lost", "lost_reason": " Too pricey ", "lost_note": " Went with X "}
         lost = patch(client, company, deal, body).json()
         assert lost["status"] == "lost"
         assert lost["lost_reason"] == "Too pricey"
+        assert lost["lost_note"] == "Went with X"
         assert lost["lost_at"]
         assert lost["closed_at"]
         assert lost["won_at"] is None
         reopened = patch(client, company, deal, {"status": "open"}).json()
         assert reopened["status"] == "open"
-        assert reopened["lost_reason"] == ""
+        assert reopened["lost_reason"] == reopened["lost_note"] == ""
         assert reopened["won_at"] is reopened["lost_at"] is reopened["closed_at"] is None
 
     @pytest.mark.parametrize("role", ALL_ROLES)

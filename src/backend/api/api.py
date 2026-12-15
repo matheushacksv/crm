@@ -10,6 +10,7 @@ from api.endpoints.corporations import CorporationController
 from api.endpoints.custom_fields import CustomFieldController
 from api.endpoints.deals import DealController
 from api.endpoints.health import HealthController
+from api.endpoints.lost_reasons import LostReasonController
 from api.endpoints.people import PersonController
 from api.endpoints.pipelines import PipelineController
 from api.endpoints.tags import TagController
@@ -29,6 +30,7 @@ api.register_controllers(
     PersonController,
     CorporationController,
     DealController,
+    LostReasonController,
     CustomFieldController,
     ActivityTypeController,
     ActivityController,
