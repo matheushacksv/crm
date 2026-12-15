@@ -284,6 +284,27 @@ describe('funnel page', () => {
     expect(wrapper.findComponent(USelect).props('modelValue')).toBe(7)
   })
 
+  it('creates a pipeline from the picker in the editor, then shows it', async () => {
+    mockApi()
+    const wrapper = await mountBoard()
+    wrapper.findComponent(USelect).vm.$emit('update:open', true)
+    await flushPromises()
+
+    document.querySelector<HTMLButtonElement>('[data-testid="pipeline-create"]')!.click()
+    await flushPromises()
+    expect(wrapper.findComponent(PipelineEditor).props('pipeline')).toBeNull()
+
+    wrapper.findComponent(PipelineEditor).vm.$emit('created', 8)
+    await flushPromises()
+    expect(useCookie('crm_pipeline').value).toBe(8)
+    // Still open (saving its stages may have failed), now on the saved pipeline.
+    expect(wrapper.findComponent(PipelineEditor).props('pipeline')).toEqual(OTHER_PIPELINE)
+
+    wrapper.findComponent(PipelineEditor).vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.findComponent(USelect).props('modelValue')).toBe(8)
+  })
+
   it('hides the card settings from members', async () => {
     useCompany().company.value = { ...ACME, role: 'member' }
     mockApi()
