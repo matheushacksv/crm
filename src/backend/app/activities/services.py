@@ -20,6 +20,7 @@ from app.companies.tenancy import get_for_tenant
 from app.corporations.models import Corporation
 from app.deals.models import Deal
 from app.people.models import Person
+from app.realtime.services import notify
 
 DUPLICATE_TYPE = "An activity type with this name already exists."
 TYPE_FIELDS = frozenset({"name", "icon", "position", "is_active"})
@@ -138,7 +139,9 @@ def _remind_at(
 
 
 def _refresh_counters(activity: Activity, *, stamp: dict[str, Any]) -> None:
-    """Recompute the activity counters of the activity's deal, person and corporation."""
+    """Recompute the activity counters of the activity's deal, person and corporation.
+    Every activity write goes through here, so it also tells the funnels that the
+    deal's card (next activity, stagnation) changed."""
     _refresh_counters_of(
         [
             (Deal, "deal_id", activity.deal_id),
@@ -147,6 +150,8 @@ def _refresh_counters(activity: Activity, *, stamp: dict[str, Any]) -> None:
         ],
         stamp=stamp,
     )
+    if activity.deal_id is not None:
+        notify(activity.company_id, "deal", deal_id=activity.deal_id)
 
 
 def _refresh_counters_of(
