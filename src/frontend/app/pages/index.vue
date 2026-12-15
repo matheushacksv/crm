@@ -7,6 +7,7 @@
         </template>
         <template v-if="company && !editing" #right>
           <USelect
+            v-model:open="pickerOpen"
             :model-value="pipeline?.id"
             :items="pipelines"
             value-key="id"
@@ -16,7 +17,23 @@
             aria-label="Funil"
             data-testid="pipeline-picker"
             @update:model-value="pipelineId = $event"
-          />
+          >
+            <template v-if="canCustomize" #content-bottom>
+              <div class="border-t border-default p-1">
+                <UButton
+                  label="Criar funil"
+                  icon="i-lucide-plus"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  block
+                  class="justify-start"
+                  data-testid="pipeline-create"
+                  @click="pickerOpen = false; editing = 'new'"
+                />
+              </div>
+            </template>
+          </USelect>
           <template v-if="canCustomize">
             <UTooltip v-if="pipeline" text="Editar funil">
               <UButton
@@ -25,7 +42,7 @@
                 variant="ghost"
                 aria-label="Editar funil"
                 data-testid="edit-pipeline"
-                @click="editing = true"
+                @click="editing = 'edit'"
               />
             </UTooltip>
             <UDropdownMenu :items="menuItems" :content="{ align: 'end' }">
@@ -51,13 +68,14 @@
       />
 
       <PipelineEditor
-        v-else-if="editing && pipeline"
-        :pipeline="pipeline"
+        v-else-if="editing === 'new' || (editing && pipeline)"
+        :pipeline="editing === 'new' ? null : pipeline"
         :can-delete="pipelines.length > 1"
-        @close="editing = false"
+        @close="editing = null"
         @saved="refreshNuxtData('funnel-pipelines')"
+        @created="onCreated"
         @duplicated="showPipeline"
-        @deleted="editing = false; showPipeline(null)"
+        @deleted="editing = null; showPipeline(null)"
       />
 
       <template v-else>
@@ -224,8 +242,16 @@ const { data: pipelines, status, error } = await useAsyncData(
 const pipelineId = useCookie<number | null>('crm_pipeline', { default: () => null })
 const pipeline = computed(() => pipelines.value.find(p => p.id === pipelineId.value) ?? pipelines.value[0] ?? null)
 
-// The pencil turns the board into the stage editor (no deals) until it saves or cancels.
-const editing = ref(false)
+// The pencil (or "Criar funil": a new, unsaved pipeline) turns the board into the stage editor, without deals,
+// until it saves or cancels.
+const editing = ref<'edit' | 'new' | null>(null)
+const pickerOpen = ref(false)
+
+// A new pipeline exists once created: show it, and if saving its stages failed the editor stays open on it.
+async function onCreated(id: number) {
+  await showPipeline(id)
+  if (editing.value === 'new') editing.value = 'edit'
+}
 
 // After a duplicate the board (and the open editor) move to the copy; after a delete, to the first pipeline.
 async function showPipeline(id: number | null) {
@@ -304,7 +330,7 @@ async function onDrop(stageId: number) {
 // Other users' changes arrive as events: refetch quietly, but never under the editor, a drag or a move
 // being saved (a stale refetch would jump the card back); those catch up once they end.
 const moving = ref(false)
-const busy = computed(() => editing.value || dragging.value !== null || moving.value)
+const busy = computed(() => editing.value !== null || dragging.value !== null || moving.value)
 const stale = { pipelines: false, board: false }
 let debounce: ReturnType<typeof setTimeout> | undefined
 

@@ -8,32 +8,36 @@
         size="sm"
         class="w-56"
         aria-label="Nome do funil"
+        placeholder="Nome do funil"
+        :autofocus="!pipeline"
         data-testid="pipeline-name"
       />
-      <UButton
-        label="Duplicar"
-        icon="i-lucide-copy"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        :loading="busy === 'duplicate'"
-        :disabled="busy !== null"
-        data-testid="pipeline-duplicate"
-        @click="duplicate"
-      />
-      <UTooltip :text="canDelete ? undefined : 'A empresa precisa de pelo menos um funil.'">
+      <template v-if="pipeline">
         <UButton
-          :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir funil'"
-          icon="i-lucide-trash-2"
-          color="error"
-          :variant="confirmDelete ? 'solid' : 'ghost'"
+          label="Duplicar"
+          icon="i-lucide-copy"
+          color="neutral"
+          variant="ghost"
           size="sm"
-          :loading="busy === 'delete'"
-          :disabled="!canDelete || busy !== null"
-          data-testid="pipeline-delete"
-          @click="remove"
+          :loading="busy === 'duplicate'"
+          :disabled="busy !== null"
+          data-testid="pipeline-duplicate"
+          @click="duplicate"
         />
-      </UTooltip>
+        <UTooltip :text="canDelete ? undefined : 'A empresa precisa de pelo menos um funil.'">
+          <UButton
+            :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir funil'"
+            icon="i-lucide-trash-2"
+            color="error"
+            :variant="confirmDelete ? 'solid' : 'ghost'"
+            size="sm"
+            :loading="busy === 'delete'"
+            :disabled="!canDelete || busy !== null"
+            data-testid="pipeline-delete"
+            @click="remove"
+          />
+        </UTooltip>
+      </template>
       <div class="ms-auto flex gap-2">
         <UButton label="Cancelar" color="neutral" variant="ghost" size="sm" data-testid="pipeline-cancel" @click="emit('close')" />
         <UButton
@@ -167,8 +171,12 @@ interface Row {
   moveTo?: number
 }
 
-const props = defineProps<{ pipeline: EditPipeline, canDelete: boolean }>()
-const emit = defineEmits<{ close: [], saved: [], duplicated: [id: number], deleted: [] }>()
+// `pipeline: null` is a new one: nothing is created until it saves.
+const props = defineProps<{ pipeline: EditPipeline | null, canDelete: boolean }>()
+const emit = defineEmits<{ close: [], saved: [], created: [id: number], duplicated: [id: number], deleted: [] }>()
+
+// Same names as the backend's default pipeline (a company's first funnel).
+const NEW_STAGES = ['Qualificado', 'Contato feito', 'Demo agendada', 'Proposta feita', 'Negociação iniciada']
 
 const api = useApi()
 const toast = useToast()
@@ -185,26 +193,28 @@ const aliveRows = computed(() => rows.value.filter(r => !r.deleted))
 const shownRows = computed(() => rows.value.filter(r => !r.deleted || r.dealCount > 0))
 
 function reset() {
-  name.value = props.pipeline.name
-  rows.value = props.pipeline.stages.map(s => ({
-    key: String(s.id),
-    id: s.id,
-    name: s.name,
-    rotting: s.rotting_days?.toString() ?? '',
-    deleted: false,
-    dealCount: 0
-  }))
+  name.value = props.pipeline?.name ?? ''
+  rows.value = props.pipeline
+    ? props.pipeline.stages.map(s => ({
+        key: String(s.id),
+        id: s.id,
+        name: s.name,
+        rotting: s.rotting_days?.toString() ?? '',
+        deleted: false,
+        dealCount: 0
+      }))
+    : NEW_STAGES.map(stage => ({ key: `new-${newKey++}`, id: null, name: stage, rotting: '', deleted: false, dealCount: 0 }))
   errorMessage.value = ''
   confirmDelete.value = false
 }
 
+let newKey = 0
 // Starts from the saved pipeline, and again on every reload of it (after a save, or the copy).
 watch(() => props.pipeline, reset, { immediate: true })
 
 const base = () => `/companies/${company.value!.id}`
-const pipelineUrl = () => `${base()}/pipelines/${props.pipeline.id}`
+const pipelineUrl = () => `${base()}/pipelines/${props.pipeline!.id}`
 
-let newKey = 0
 /** A blank stage right after `after`, or at the end. */
 function addStage(after?: Row) {
   const index = after ? rows.value.indexOf(after) + 1 : rows.value.length
@@ -285,7 +295,40 @@ async function save() {
   if (errorMessage.value) return
   busy.value = 'save'
   try {
-    if (name.value.trim() !== props.pipeline.name) {
+    if (props.pipeline) await update(props.pipeline)
+    else await create()
+    emit('close')
+  }
+  catch (err) {
+    toast.add({ title: 'Não foi possível salvar o funil', description: apiErrorMessage(err), color: 'error' })
+  }
+  finally {
+    busy.value = null
+    // Even a partial save changed the pipeline: the page reloads it (and this form with it).
+    emit('saved')
+  }
+}
+
+async function create() {
+  const stages = aliveRows.value
+  const pipeline = await api.request<EditPipeline>(`${base()}/pipelines`, {
+    method: 'POST',
+    body: { name: name.value.trim(), stages: stages.map(r => r.name.trim()) }
+  })
+  // From here on the page edits the saved pipeline, so a failure below can be retried as an edit.
+  emit('created', pipeline.id)
+  for (const [index, row] of stages.entries()) {
+    const days = rottingDays(row)
+    if (days === null) continue
+    await api.request(`${base()}/pipelines/${pipeline.id}/stages/${pipeline.stages[index]!.id}`, {
+      method: 'PATCH',
+      body: { rotting_days: days }
+    })
+  }
+}
+
+async function update(pipeline: EditPipeline) {
+    if (name.value.trim() !== pipeline.name) {
       await api.request(pipelineUrl(), { method: 'PATCH', body: { name: name.value.trim() } })
     }
     // New stages first (they land at the end), so deleting the old ones never leaves the pipeline empty.
@@ -298,7 +341,7 @@ async function save() {
       created.set(row, stage.id)
     }
     for (const row of aliveRows.value.filter(r => r.id !== null)) {
-      const saved = props.pipeline.stages.find(s => s.id === row.id)!
+      const saved = pipeline.stages.find(s => s.id === row.id)!
       if (row.name.trim() === saved.name && rottingDays(row) === saved.rotting_days) continue
       await api.request(`${pipelineUrl()}/stages/${row.id}`, {
         method: 'PATCH',
@@ -313,20 +356,10 @@ async function save() {
     }
     // Saved order: the kept stages as they were, then the new ones. Anything else was dragged or inserted.
     const order = aliveRows.value.map(r => r.id ?? created.get(r)!)
-    const saved = [...props.pipeline.stages.map(s => s.id).filter(id => order.includes(id)), ...created.values()]
+    const saved = [...pipeline.stages.map(s => s.id).filter(id => order.includes(id)), ...created.values()]
     if (order.join() !== saved.join()) {
       await api.request(`${pipelineUrl()}/stages/order`, { method: 'PUT', body: { stage_ids: order } })
     }
-    emit('close')
-  }
-  catch (err) {
-    toast.add({ title: 'Não foi possível salvar o funil', description: apiErrorMessage(err), color: 'error' })
-  }
-  finally {
-    busy.value = null
-    // Even a partial save changed the pipeline: the page reloads it (and this form with it).
-    emit('saved')
-  }
 }
 
 async function duplicate() {
@@ -350,7 +383,7 @@ async function remove() {
   }
   busy.value = 'delete'
   try {
-    const page = await api.request<Page<unknown>>(`${base()}/deals`, { query: { pipeline_id: props.pipeline.id, page_size: 1 } })
+    const page = await api.request<Page<unknown>>(`${base()}/deals`, { query: { pipeline_id: props.pipeline!.id, page_size: 1 } })
     if (page.count) {
       errorMessage.value = `Este funil tem ${page.count === 1 ? '1 negócio' : `${page.count} negócios`}. Mova-os para outro funil antes de excluir.`
       confirmDelete.value = false

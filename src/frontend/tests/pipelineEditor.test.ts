@@ -32,13 +32,14 @@ function mockApi(deals = 0) {
   })
 }
 
-async function mountEditor(canDelete = true) {
-  const events: Record<string, unknown[][]> = { close: [], saved: [], duplicated: [], deleted: [] }
+async function mountEditor(canDelete = true, pipeline: typeof PIPELINE | null = PIPELINE) {
+  const events: Record<string, unknown[][]> = { close: [], saved: [], created: [], duplicated: [], deleted: [] }
   const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(PipelineEditor, {
-    pipeline: PIPELINE,
+    pipeline,
     canDelete,
     onClose: (...args: unknown[]) => events.close!.push(args),
     onSaved: (...args: unknown[]) => events.saved!.push(args),
+    onCreated: (...args: unknown[]) => events.created!.push(args),
     onDuplicated: (...args: unknown[]) => events.duplicated!.push(args),
     onDeleted: (...args: unknown[]) => events.deleted!.push(args)
   }))), { attachTo: document.body })
@@ -299,5 +300,50 @@ describe('pipeline editor', () => {
     document.body.innerHTML = ''
     await mountEditor(false)
     expect(one('pipeline-delete').disabled).toBe(true)
+  })
+
+  describe('a new pipeline', () => {
+    const NEW = {
+      id: 12,
+      name: 'Parcerias',
+      stages: [11, 12, 13, 14, 15].map((id, position) => ({ id, name: `E${position}`, position, rotting_days: null }))
+    }
+
+    beforeEach(() => {
+      request.mockImplementation((url: string, opts?: { method?: string }) => {
+        if (url === '/companies/c1/pipelines' && opts?.method === 'POST') return NEW
+        if (opts?.method) return {}
+        throw new Error(`unexpected ${url}`)
+      })
+    })
+
+    it('starts blank with the default stages, without duplicate or delete', async () => {
+      await mountEditor(true, null)
+
+      expect(one('pipeline-name').value).toBe('')
+      expect(all('stage-name').map(i => i.value)).toEqual(['Qualificado', 'Contato feito', 'Demo agendada', 'Proposta feita', 'Negociação iniciada'])
+      expect(all('pipeline-duplicate')).toEqual([])
+      expect(all('pipeline-delete')).toEqual([])
+    })
+
+    it('creates nothing until it saves, then creates it with its stages and stagnation days', async () => {
+      const { events } = await mountEditor(true, null)
+      await click(one('pipeline-save'))
+      expect(one('pipeline-error').textContent).toContain('Dê um nome ao funil.')
+      expect(writes()).toEqual([])
+
+      await type(one('pipeline-name'), ' Parcerias ')
+      await type(all('stage-rotting')[1]!, '4')
+      await click(all('stage-delete')[4]!)
+      await click(one('pipeline-save'))
+
+      expect(writes()).toEqual([
+        ['/companies/c1/pipelines', { method: 'POST', body: { name: 'Parcerias', stages: ['Qualificado', 'Contato feito', 'Demo agendada', 'Proposta feita'] } }],
+        ['/companies/c1/pipelines/12/stages/12', { method: 'PATCH', body: { rotting_days: 4 } }]
+      ])
+      expect(events.created).toEqual([[12]])
+      expect(events.close).toHaveLength(1)
+      expect(events.saved).toHaveLength(1)
+    })
   })
 })
