@@ -72,10 +72,10 @@ function mockApi(
   patch = vi.fn((_url: string, opts: { body: Record<string, unknown> }) => ({ ...DEAL, ...opts.body })),
   deal: Record<string, unknown> = DEAL
 ) {
-  request.mockImplementation((url: string, opts?: { method?: string, body: Record<string, unknown> }) => {
+  request.mockImplementation((url: string, opts?: { method?: string, body: Record<string, unknown>, query?: Record<string, unknown> }) => {
     if (url.startsWith('/companies/c1/activities/') && opts?.method === 'PATCH') return {}
     if (opts?.method === 'PATCH') return patch(url, opts)
-    if (url === '/companies/c1/activities') return { count: ACTIVITIES.length, next: null, previous: null, results: ACTIVITIES }
+    if (url === '/companies/c1/activities') return activitiesPage(opts!.query!)
     if (url === '/companies/c1/deals/5') return deal
     if (url === '/companies/c1/deals/5/stage-history') return STAGE_HISTORY
     if (url === '/companies/c1/pipelines/7') return PIPELINE
@@ -83,6 +83,15 @@ function mockApi(
     throw new Error(`unexpected ${url}`)
   })
   return patch
+}
+
+// Mimics the API's done/pinned filters, '-due' ordering and paging.
+function activitiesPage(query: Record<string, unknown>) {
+  let rows = ACTIVITIES.filter(a => (query.done === undefined || a.done === query.done) && (!query.pinned || a.pinned_at))
+  if (query.ordering === '-due') rows = [...rows].sort((a, b) => b.due_date.localeCompare(a.due_date))
+  const size = query.page_size as number
+  const page = (query.page as number | undefined) ?? 1
+  return { count: rows.length, next: page * size < rows.length ? 'more' : null, previous: null, results: rows.slice((page - 1) * size, page * size) }
 }
 
 async function mountDeal() {
@@ -344,7 +353,9 @@ describe('deal page activities', () => {
 
     const wrapper = await mountDeal()
 
-    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: '5', page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: '5', done: false, page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: '5', pinned: true, page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: '5', done: true, ordering: '-due', page_size: 20 } })
     const subjects = (testid: string) => wrapper.find(`[data-testid="${testid}"]`).findAll('[data-testid="activity-open"]').map(b => b.text())
     expect(subjects('open-activities')).toEqual(['Ligar'])
     expect(subjects('history')).toEqual(['Proposta', 'Demo'])
@@ -461,6 +472,37 @@ describe('deal page activities', () => {
 
     expect(request).toHaveBeenCalledWith('/companies/c1/activities/1', { method: 'PATCH', body: { done: true } })
     expect(wrapper.find('[data-testid="history"] [data-testid="activity-open"]').text()).toBe('Atividade 1')
+  })
+
+  it('loads the history 20 at a time', async () => {
+    ACTIVITIES = Array.from({ length: 25 }, (_, i) => activity(i + 1, { done: true, due_date: `2026-10-${String(i + 1).padStart(2, '0')}` }))
+    mockApi()
+    const wrapper = await mountDeal()
+    const rows = () => wrapper.find('[data-testid="history"]').findAll('[data-testid="activity-open"]')
+    expect(rows()).toHaveLength(20)
+    expect(rows()[0]!.text()).toBe('Atividade 25')
+    expect(wrapper.find('[data-testid="history"] [data-testid="section-toggle"]').text()).toContain('25')
+
+    await wrapper.find('[data-testid="history-more"]').trigger('click')
+    await flushPromises()
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: '5', done: true, ordering: '-due', page_size: 20, page: 2 } })
+    expect(rows()).toHaveLength(25)
+    expect(rows()[24]!.text()).toBe('Atividade 1')
+    expect(wrapper.find('[data-testid="history-more"]').exists()).toBe(false)
+  })
+
+  it('warns when loading more history fails', async () => {
+    ACTIVITIES = Array.from({ length: 21 }, (_, i) => activity(i + 1, { done: true }))
+    mockApi()
+    const wrapper = await mountDeal()
+    request.mockRejectedValueOnce(new Error('boom'))
+
+    await wrapper.find('[data-testid="history-more"]').trigger('click')
+    await flushPromises()
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível carregar o histórico', color: 'error' }))
+    expect(wrapper.find('[data-testid="history"]').findAll('[data-testid="activity-open"]')).toHaveLength(20)
   })
 
   it('warns when completing fails', async () => {

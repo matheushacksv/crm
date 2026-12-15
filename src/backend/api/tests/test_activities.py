@@ -440,6 +440,9 @@ class TestList:
         assert sorted(subjects(client, company, {"deal_id": deal.pk})) == ["Alpha", "beta"]
         assert subjects(client, company, {"done": "true"}) == ["gamma"]
         assert len(subjects(client, company, {"done": "false"})) == 2
+        services.update_activity(actor=team["owner"], activity_id=several["a"].pk, pinned=True)
+        assert subjects(client, company, {"pinned": "true"}) == ["beta"]
+        assert subjects(client, company, {"pinned": "false"}) == ["gamma", "Alpha"]
         assert subjects(client, company, {"due_before": "2030-02-01"}) == ["gamma"]
         assert subjects(client, company, {"due_after": "2030-02-01"}) == ["Alpha", "beta"]
         assert subjects(client, company, {"owner_id": team["member"].user_id}) == ["gamma"]
