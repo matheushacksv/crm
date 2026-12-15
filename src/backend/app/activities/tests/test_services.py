@@ -307,6 +307,21 @@ def test_inactive_type_rules(actor, deal, activity_type):
     assert u.type == activity_type
 
 
+def test_pin_keeps_first_time_and_unpin_clears(actor, deal, activity_type):
+    a = new(actor, deal, activity_type)
+    assert a.pinned_at is None
+    first = services.update_activity(actor=actor, activity_id=a.pk, pinned=True).pinned_at
+    assert first is not None
+    again = services.update_activity(actor=actor, activity_id=a.pk, pinned=True)
+    assert again.pinned_at == first
+    both = services.update_activity(actor=actor, activity_id=a.pk, pinned=False, note="x")
+    assert both.pinned_at is None
+    assert both.note == "x"
+    pinned_with = services.update_activity(actor=actor, activity_id=a.pk, pinned=True, note="y")
+    assert pinned_with.pinned_at is not None
+    assert pinned_with.note == "y"
+
+
 def test_done_and_reopen(actor, deal, activity_type):
     a = new(actor, deal, activity_type)
     done = services.update_activity(actor=actor, activity_id=a.pk, done=True)

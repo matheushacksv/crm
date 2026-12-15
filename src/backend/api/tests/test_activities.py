@@ -36,6 +36,7 @@ SHAPE = {
     "remind_at",
     "done",
     "done_at",
+    "pinned_at",
     "owner_id",
     "owner_name",
     "created_at",
@@ -332,6 +333,16 @@ class TestPatch:
         assert out["done"] is False
         assert out["done_at"] is None
 
+    def test_pin_and_unpin(self, as_, company, activity):
+        client = as_("member")
+        out = patch(client, company, activity, {"pinned": True}).json()
+        assert out["pinned_at"] is not None
+        assert patch(client, company, activity, {"pinned": False}).json()["pinned_at"] is None
+
+    def test_pin_foreign_activity_is_404(self, as_, company, other_tenant):
+        response = patch(as_("owner"), company, other_tenant["activity"], {"pinned": True})
+        assert response.status_code == 404
+
     @pytest.mark.parametrize(
         "field",
         [
@@ -343,6 +354,7 @@ class TestPatch:
             "location",
             "participant_ids",
             "done",
+            "pinned",
         ],
     )
     def test_null_rejected_on_non_nullable(self, as_, company, activity, field):

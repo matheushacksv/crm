@@ -89,6 +89,7 @@ class Activity(TenantModel):
     remind_at = models.DateTimeField(null=True, blank=True)
     done = models.BooleanField(default=False)
     done_at = models.DateTimeField(null=True, blank=True)
+    pinned_at = models.DateTimeField(null=True, blank=True)  # shared "Foco"; newest first
 
     class Meta:
         verbose_name_plural = "activities"
