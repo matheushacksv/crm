@@ -14,6 +14,7 @@ export async function useDealFilters() {
   const api = useApi()
   const toast = useToast()
   const { company } = useCompany()
+  const { user } = useAuth()
   const base = () => `/companies/${company.value!.id}`
 
   const { data, refresh } = await useAsyncData<FilterData>(
@@ -33,8 +34,17 @@ export async function useDealFilters() {
   const groups = computed(() => ({
     users: data.value.members.map(userFilter),
     others: BUILTIN_FILTERS,
-    saved: data.value.saved.map(savedFilter)
+    saved: data.value.saved.map(f => savedFilter(f, canChange(f)))
   }))
+
+  // Same rule as the backend: the creator, or an owner/admin for a company-wide filter.
+  function canChange(filter: SavedFilter): boolean {
+    const manages = company.value?.role === 'owner' || company.value?.role === 'admin'
+    return filter.owner_id === user.value?.id || (filter.visibility === 'company' && manages)
+  }
+
+  const members = computed(() => data.value.members)
+  const savedById = (id: number) => data.value.saved.find(f => f.id === id) ?? null
 
   function find(key: string): FunnelFilter | undefined {
     const { users, others, saved } = groups.value
@@ -56,5 +66,5 @@ export async function useDealFilters() {
     }
   }
 
-  return { groups, favorites, find, toggleFavorite, refresh }
+  return { groups, favorites, members, savedById, find, toggleFavorite, refresh }
 }
