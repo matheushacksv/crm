@@ -86,7 +86,7 @@ function mockApi(
 }
 
 async function mountDeal() {
-  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true, DealLostModal: true } } })
+  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true, DealLostModal: true, DealPipelineModal: true } } })
   await flushPromises()
   return wrapper
 }
@@ -183,6 +183,36 @@ describe('deal page', () => {
     await flushPromises()
 
     expect(stageButtons(wrapper)[2]!.text()).toBe('0d · Fechamento')
+  })
+
+  it('moves the deal to another pipeline from the modal under the stages', async () => {
+    const patch = mockApi()
+    const wrapper = await mountDeal()
+    const modal = () => wrapper.findComponent({ name: 'DealPipelineModal' })
+    const label = wrapper.find('[data-testid="change-pipeline"]')
+    expect(label.text()).toBe('Vendas → Proposta')
+
+    await label.trigger('click')
+    expect(modal().props()).toMatchObject({ open: true, pipelineId: 7, stageId: 2 })
+    const postSale = { id: 8, name: 'Pós-venda', stages: [{ id: 10, name: 'Onboarding', position: 0 }, { id: 11, name: 'Ativo', position: 1 }] }
+    modal().vm.$emit('move', { pipeline: postSale, stage_id: 11 })
+    await flushPromises()
+
+    expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { pipeline_id: 8, stage_id: 11 } })
+    expect(stageButtons(wrapper).map(b => b.text())).toEqual(['Onboarding', 'Ativo'])
+    expect(stageButtons(wrapper)[1]!.attributes('aria-current')).toBe('step')
+    expect(wrapper.find('[data-testid="change-pipeline"]').text()).toBe('Pós-venda → Ativo')
+  })
+
+  it('keeps the pipeline when moving to another one fails', async () => {
+    mockApi(vi.fn().mockRejectedValue(new Error('boom')))
+    const wrapper = await mountDeal()
+
+    wrapper.findComponent({ name: 'DealPipelineModal' }).vm.$emit('move', { pipeline: { id: 8, name: 'Pós-venda', stages: [] }, stage_id: 11 })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="change-pipeline"]').text()).toBe('Vendas → Proposta')
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
   })
 
   it('ignores a click on the current stage', async () => {
