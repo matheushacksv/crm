@@ -50,6 +50,7 @@ function deal(id: number, stageId: number, extra = {}) {
     next_activity_time: null,
     created_at: '2026-12-01T12:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
+    last_activity_updated_at: null,
     ...extra
   }
 }
@@ -57,10 +58,10 @@ function deal(id: number, stageId: number, extra = {}) {
 const TAGS = [{ id: 5, name: 'Quente', color: '#ef4444' }, { id: 6, name: 'Indicação', color: '#808080' }]
 
 /** Answers the funnel's GETs; PATCH succeeds unless `patch` is overridden. */
-function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn() } = {}) {
+function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn(), pipelines = [PIPELINE, OTHER_PIPELINE] } = {}) {
   request.mockImplementation((url: string, opts?: { method?: string }) => {
     if (opts?.method === 'PATCH') return patch(url, opts)
-    if (url.endsWith('/pipelines')) return page([PIPELINE, OTHER_PIPELINE])
+    if (url.endsWith('/pipelines')) return page(pipelines)
     if (url.endsWith('/deals/summary')) return summary
     if (url.endsWith('/deals')) return page(deals)
     throw new Error(`unexpected ${url}`)
@@ -172,6 +173,25 @@ describe('funnel page', () => {
 
     expect(cardsIn(wrapper, 0)).toEqual(['Negócio 1'])
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
+  })
+
+  it('marks in red the cards stagnated past their stage days', async () => {
+    const recent = new Date().toISOString()
+    const stages = PIPELINE.stages.map((s, i) => ({ ...s, rotting_days: i === 0 ? 3 : null }))
+    mockApi({
+      pipelines: [{ ...PIPELINE, stages }],
+      deals: [
+        deal(1, 1, { updated_at: '2020-01-01T00:00:00Z' }),
+        deal(2, 1, { updated_at: '2020-01-01T00:00:00Z', last_activity_updated_at: recent }),
+        deal(3, 2, { updated_at: '2020-01-01T00:00:00Z' })
+      ]
+    })
+
+    const wrapper = await mountBoard()
+
+    const cards = wrapper.findAll('[data-testid="deal-card"]')
+    expect(cards.map(c => c.attributes('data-rotting') ?? null)).toEqual(['true', null, null])
+    expect(cards[0]!.classes()).toContain('border-error')
   })
 
   it('shows the deal tags as color bars, with the default card fields', async () => {

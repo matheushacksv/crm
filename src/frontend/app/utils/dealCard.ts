@@ -53,6 +53,16 @@ export interface BoardDeal {
   next_activity_time: string | null
   created_at: string
   updated_at: string
+  last_activity_updated_at: string | null // last activity created, edited or completed
+}
+
+const DAY = 86_400_000
+
+/** Stagnated: more than `rottingDays` without a change to the deal or to its activities. */
+export function isRotting(deal: Pick<BoardDeal, 'updated_at' | 'last_activity_updated_at'>, rottingDays: number | null, now = new Date()): boolean {
+  if (!rottingDays) return false
+  const last = Math.max(Date.parse(deal.updated_at), deal.last_activity_updated_at ? Date.parse(deal.last_activity_updated_at) : 0)
+  return now.getTime() - last > rottingDays * DAY
 }
 
 export function dealContact(deal: BoardDeal): string {
