@@ -266,6 +266,19 @@ class TestMembershipLimits:
         assert response.status_code == 200
         assert "belongs to another company" in response.content.decode()
 
+    def test_company_inline_refuses_transfer_by_owner_member_of_another_company(
+        self, admin_client, team, company, make_membership
+    ):
+        make_membership(team["owner"].user, Company.objects.create(name="Globex"), Role.MEMBER)
+        rows = team_rows(
+            team, {team["owner"].pk: {"role": Role.ADMIN}, team["member"].pk: {"role": Role.OWNER}}
+        )
+        response = post_company(admin_client, company, rows, initial=len(rows))
+        assert response.status_code == 200
+        assert "belongs to another company" in response.content.decode()
+        team["owner"].refresh_from_db()
+        assert team["owner"].role == Role.OWNER
+
     def test_company_inline_allows_owner_of_another_as_member(
         self, admin_client, team, company, busy
     ):

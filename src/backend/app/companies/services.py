@@ -65,10 +65,15 @@ def ensure_can_own_company(
         raise Conflict(message)
 
 
-def ensure_can_join_company(user_id: int, company_id: UUID | None) -> None:
+def ensure_can_join_company(
+    user_id: int,
+    company_id: UUID | None,
+    *,
+    message: str = "This user already belongs to another company.",
+) -> None:
     joined = Membership.objects.active().filter(user_id=user_id).exclude(role=Role.OWNER)
     if joined.exclude(Q(company_id=company_id)).exists():
-        raise Conflict("This user already belongs to another company.")
+        raise Conflict(message)
 
 
 def ensure_membership_allowed(user_id: int, company_id: UUID | None, role: str) -> None:
@@ -163,6 +168,12 @@ def transfer_ownership(*, actor: Membership, target: Membership) -> Membership:
     if target.pk == actor.pk:
         raise Conflict("You already own this company.")
     ensure_can_own_company(target.user_id, exclude_company_id=actor.company_id)
+    # The old owner stays on as admin: a second non-owner membership.
+    ensure_can_join_company(
+        actor.user_id,
+        actor.company_id,
+        message="You already belong to another company. Leave it before transferring ownership.",
+    )
     # Demote first: the DB allows a single owner per company.
     actor.role = Role.ADMIN
     actor.save(update_fields=["role"])
