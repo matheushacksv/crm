@@ -28,7 +28,7 @@ Split multi-part work and delegate it to subagents instead of doing everything o
 - Don't delegate tiny tasks: if explaining the task costs more than doing it, just do it.
 
 ## Stack
-- Python 3.13, **Django 6.1**, **Django Ninja + Django Ninja Extra** (controllers), **django-ninja-jwt** (auth)
+- Python 3.13, **Django 6.0** (pinned `<6.1` until django-pghistory supports 6.1), **Django Ninja + Django Ninja Extra** (controllers), **django-ninja-jwt** (auth)
 - **PostgreSQL 19** (runs locally via `docker compose`, service `db`)
 - **uv** for dependencies (`pyproject.toml` + `uv.lock` at repo root; the project is not a package: `package = false`)
 - Config via `python-decouple`: reads env vars first, then `src/backend/.env` (template: `.env.example`)
