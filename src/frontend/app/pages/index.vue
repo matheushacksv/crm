@@ -5,19 +5,7 @@
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
-    </template>
-
-    <template #body>
-      <UEmpty
-        v-if="!company"
-        icon="i-lucide-building-2"
-        title="Nenhuma empresa"
-        description="Você ainda não participa de nenhuma empresa."
-      />
-
-      <template v-else>
-        <div class="flex items-center gap-1">
+        <template v-if="company && !editing" #right>
           <USelect
             :model-value="pipeline?.id"
             :items="pipelines"
@@ -29,20 +17,50 @@
             data-testid="pipeline-picker"
             @update:model-value="pipelineId = $event"
           />
-          <UTooltip v-if="canCustomize" text="Personalizar cards">
-            <UButton
-              icon="i-lucide-settings"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              class="ms-auto"
-              aria-label="Personalizar cards"
-              data-testid="customize-cards"
-              @click="settingsOpen = true"
-            />
-          </UTooltip>
-        </div>
+          <template v-if="canCustomize">
+            <UTooltip v-if="pipeline" text="Editar funil">
+              <UButton
+                icon="i-lucide-pencil"
+                color="neutral"
+                variant="ghost"
+                aria-label="Editar funil"
+                data-testid="edit-pipeline"
+                @click="editing = true"
+              />
+            </UTooltip>
+            <UDropdownMenu :items="menuItems" :content="{ align: 'end' }">
+              <UButton
+                icon="i-lucide-ellipsis-vertical"
+                color="neutral"
+                variant="ghost"
+                aria-label="Mais opções"
+                data-testid="funnel-menu"
+              />
+            </UDropdownMenu>
+          </template>
+        </template>
+      </UDashboardNavbar>
+    </template>
 
+    <template #body>
+      <UEmpty
+        v-if="!company"
+        icon="i-lucide-building-2"
+        title="Nenhuma empresa"
+        description="Você ainda não participa de nenhuma empresa."
+      />
+
+      <PipelineEditor
+        v-else-if="editing && pipeline"
+        :pipeline="pipeline"
+        :can-delete="pipelines.length > 1"
+        @close="editing = false"
+        @saved="refreshNuxtData('funnel-pipelines')"
+        @duplicated="showPipeline"
+        @deleted="editing = false; showPipeline(null)"
+      />
+
+      <template v-else>
         <UAlert
           v-if="error || boardError"
           color="error"
@@ -155,18 +173,8 @@
 
 <script setup lang="ts">
 import type { BoardDeal as Deal } from '~/utils/dealCard'
+import type { EditPipeline as Pipeline } from '~/components/PipelineEditor.vue'
 
-interface Stage {
-  id: number
-  name: string
-  position: number
-}
-
-interface Pipeline {
-  id: number
-  name: string
-  stages: Stage[]
-}
 
 interface StageSummary {
   stage_id: number
@@ -191,6 +199,7 @@ const { company } = useCompany()
 const layout = computed(() => company.value?.deal_card ?? DEFAULT_DEAL_CARD)
 const canCustomize = computed(() => company.value?.role === 'owner' || company.value?.role === 'admin')
 const settingsOpen = ref(false)
+const menuItems = [{ label: 'Mudar layout dos cards', icon: 'i-lucide-layout-template', onSelect: () => { settingsOpen.value = true } }]
 const hoverCard = useTemplateRef('hoverCard')
 
 const { data: pipelines, status, error } = await useAsyncData(
@@ -206,6 +215,15 @@ const { data: pipelines, status, error } = await useAsyncData(
 // The picked pipeline sticks across visits; an unknown id (another company, deleted) falls back to the first.
 const pipelineId = useCookie<number | null>('crm_pipeline', { default: () => null })
 const pipeline = computed(() => pipelines.value.find(p => p.id === pipelineId.value) ?? pipelines.value[0] ?? null)
+
+// The pencil turns the board into the stage editor (no deals) until it saves or cancels.
+const editing = ref(false)
+
+// After a duplicate the board (and the open editor) move to the copy; after a delete, to the first pipeline.
+async function showPipeline(id: number | null) {
+  pipelineId.value = id
+  await refreshNuxtData('funnel-pipelines')
+}
 
 // shortcut: loads the 100 newest open deals; columns need paging past that.
 // The summary counts every deal, so the column header stays right.
