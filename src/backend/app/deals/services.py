@@ -245,6 +245,7 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
         raise InvalidData(f"Unknown or read-only deal fields: {', '.join(unknown)}.")
     deal = get_deal(actor, deal_id)
     old_person_id, old_corporation_id = deal.person_id, deal.corporation_id
+    old_owner_id = deal.owner_id
     if "name" in fields:
         deal.name = _clean_name(fields["name"])
     if "value" in fields:
@@ -276,7 +277,19 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
         corporation_ids=[old_corporation_id, deal.corporation_id],
     )
     follow_deal_links(deal, old_person_id=old_person_id, old_corporation_id=old_corporation_id)
+    if deal.owner_id not in (None, old_owner_id):
+        _contacts_follow_owner(deal)
     return get_deal(actor, deal.pk)
+
+
+def _contacts_follow_owner(deal: Deal) -> None:
+    """A deal handed to someone else takes its person and corporation along.
+    Always on for now; a company setting to turn it off comes later."""
+    now = timezone.now()
+    for model, pk in ((Person, deal.person_id), (Corporation, deal.corporation_id)):
+        if pk is not None:
+            # The owner was checked as an active member of this company by `update_deal`.
+            model.all_objects.filter(pk=pk).update(owner_id=deal.owner_id, updated_at=now)
 
 
 def delete_deal(*, actor: Membership, deal_id: int) -> None:

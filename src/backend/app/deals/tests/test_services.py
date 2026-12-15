@@ -459,6 +459,36 @@ class TestSummarize:
         assert services.summarize_deals(outsider) == []
 
 
+# ---------- the deal's contacts follow its owner ----------
+
+
+def owners(*records):
+    return [type(r).all_objects.get(pk=r.pk).owner_id for r in records]
+
+
+def test_new_owner_takes_the_person_and_corporation(team, deal, person, corporation):
+    member, admin = team["member"].user_id, team["admin"].user_id
+    update(team, deal, corporation_id=corporation.pk)
+
+    update(team, deal, owner_id=member)
+    assert owners(person, corporation) == [member, member]
+
+    # Always, even when a contact belonged to someone else.
+    people_services.update_person(actor=team["owner"], person_id=person.pk, owner_id=admin)
+    update(team, deal, owner_id=team["owner"].user_id)
+    assert owners(person, corporation) == [team["owner"].user_id] * 2
+
+
+def test_contacts_stay_when_the_owner_is_unchanged_or_cleared(team, deal, person):
+    admin = team["admin"].user_id
+    people_services.update_person(actor=team["owner"], person_id=person.pk, owner_id=admin)
+
+    update(team, deal, owner_id=deal.owner_id, name="Same owner")
+    assert owners(person) == [admin]
+    update(team, deal, owner_id=None)
+    assert owners(person) == [admin]
+
+
 # ---------- stage history (pghistory) ----------
 
 backfill = importlib.import_module("app.deals.migrations.0003_backfill_stage_events")
