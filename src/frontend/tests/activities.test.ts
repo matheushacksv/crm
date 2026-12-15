@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dueStatus, formatDue, isoDate } from '~/utils/activities'
+import { activityIcon, dueStatus, formatDue, isoDate } from '~/utils/activities'
 
 const NOW = new Date(2026, 11, 11, 14, 0) // 11/12/2026 14:00, local time
 
@@ -26,5 +26,15 @@ describe('activity due dates', () => {
     ['2027-01-02', null, '02/01/2027']
   ])('%s %s reads "%s"', (date, time, text) => {
     expect(formatDue(date, time, NOW)).toBe(text)
+  })
+})
+
+describe('activityIcon', () => {
+  it('maps a type icon key to its Lucide icon', () => {
+    expect(activityIcon('phone')).toBe('i-lucide-phone')
+  })
+
+  it('never shows a task as a checked box', () => {
+    expect(activityIcon('square-check')).toBe('i-lucide-clipboard-list')
   })
 })

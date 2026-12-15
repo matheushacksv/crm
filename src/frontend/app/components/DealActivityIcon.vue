@@ -1,7 +1,14 @@
 <!-- The deal's next-activity chevron on a funnel card: yellow none, red overdue, green today,
-     gray later. A click lists the next 3 pending activities. -->
+     gray later. Hovering it lists up to 3 open activities, the most overdue first. -->
 <template>
-  <UPopover v-model:open="open" :content="{ side: 'bottom', align: 'end' }" :ui="{ content: 'w-72 p-3' }">
+  <UPopover
+    v-model:open="open"
+    mode="hover"
+    :open-delay="OPEN_DELAY"
+    :close-delay="200"
+    :content="{ side: 'bottom', align: 'end' }"
+    :ui="{ content: 'w-72 p-3' }"
+  >
     <button
       type="button"
       class="flex size-5 items-center justify-center rounded-full hover:bg-elevated"
@@ -57,6 +64,9 @@ type Status = 'none' | DueStatus
 const props = defineProps<{ deal: BoardDeal }>()
 const emit = defineEmits<{ open: [] }>()
 
+// Shorter than the deal summary's, so resting on the icon shows the activities instead.
+const OPEN_DELAY = 150
+
 const STATUS_CLASSES: Record<Status, string> = { none: 'text-warning', ...DUE_CLASSES }
 const STATUS_LABELS: Record<Status, string> = {
   none: 'Sem atividade agendada',
@@ -85,7 +95,7 @@ watch(open, async (isOpen) => {
   errorMessage.value = ''
   try {
     const page = await api.request<Page<Activity>>(`/companies/${company.value.id}/activities`, {
-      query: { deal_id: props.deal.id, done: false, page_size: 3 }
+      query: { deal_id: props.deal.id, done: false, ordering: 'due', page_size: 3 }
     })
     activities.value = page.results
   }

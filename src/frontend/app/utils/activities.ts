@@ -37,9 +37,12 @@ export interface ActivityType {
   is_active: boolean
 }
 
-/** Activity type icon keys (backend `Icon` choices) are Lucide icon names. */
+// A checked box reads as "done" next to an open activity, so the task key gets a clipboard.
+const ICON_OVERRIDES: Record<string, string> = { 'square-check': 'clipboard-list' }
+
+/** Activity type icon keys (backend `Icon` choices) are Lucide icon names, bar the overrides. */
 export function activityIcon(icon: string): string {
-  return `i-lucide-${icon}`
+  return `i-lucide-${ICON_OVERRIDES[icon] ?? icon}`
 }
 
 export const PRIORITY_LABELS = { low: 'Baixa', medium: 'Média', high: 'Alta' } as const

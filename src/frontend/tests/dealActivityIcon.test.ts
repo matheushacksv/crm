@@ -51,7 +51,8 @@ function icon() {
 }
 
 async function openList() {
-  icon().click()
+  icon().dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  await new Promise(resolve => setTimeout(resolve, 200)) // the hover open delay
   await flushPromises()
   return document.querySelector('[data-testid="deal-activity-list"]')!
 }
@@ -79,7 +80,7 @@ describe('deal activity icon', () => {
     expect(icon().getAttribute('aria-label')).toBe(label)
   })
 
-  it('lists the next 3 pending activities when clicked', async () => {
+  it('lists up to 3 open activities, the most overdue first, when hovered', async () => {
     request.mockResolvedValue({
       count: 1,
       next: null,
@@ -90,7 +91,7 @@ describe('deal activity icon', () => {
 
     const list = await openList()
 
-    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: 5, done: false, page_size: 3 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities', { query: { deal_id: 5, done: false, ordering: 'due', page_size: 3 } })
     expect(list.textContent).toContain('Ligar para Ana')
     expect(list.textContent).toContain('Hoje 23:59')
     expect(list.querySelector('a')!.getAttribute('href')).toBe('/deals/5')
