@@ -1,11 +1,14 @@
-import { flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import UApp from '@nuxt/ui/components/App.vue'
 import { defineComponent, h } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import USelect from '@nuxt/ui/components/Select.vue'
 import IndexPage from '~/pages/index.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
 import DealCardSettingsModal from '~/components/DealCardSettingsModal.vue'
+
+enableAutoUnmount(afterEach)
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
@@ -23,6 +26,8 @@ const PIPELINE = {
   name: 'Vendas',
   stages: [{ id: 1, name: 'Qualificação', position: 0 }, { id: 2, name: 'Proposta', position: 1 }]
 }
+
+const OTHER_PIPELINE = { id: 8, name: 'Pós-venda', stages: [{ id: 3, name: 'Onboarding', position: 0 }] }
 
 function deal(id: number, stageId: number, extra = {}) {
   return {
@@ -53,7 +58,7 @@ const TAGS = [{ id: 5, name: 'Quente', color: '#ef4444' }, { id: 6, name: 'Indic
 function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, total_value: '1500.00' }], patch = vi.fn() } = {}) {
   request.mockImplementation((url: string, opts?: { method?: string }) => {
     if (opts?.method === 'PATCH') return patch(url, opts)
-    if (url.endsWith('/pipelines')) return page([PIPELINE])
+    if (url.endsWith('/pipelines')) return page([PIPELINE, OTHER_PIPELINE])
     if (url.endsWith('/deals/summary')) return summary
     if (url.endsWith('/deals')) return page(deals)
     throw new Error(`unexpected ${url}`)
@@ -107,6 +112,7 @@ describe('funnel page', () => {
     toastAdd.mockReset()
     clearNuxtData()
     useCompany().company.value = ACME
+    useCookie('crm_pipeline').value = null
   })
 
   it('shows the open deals of the first pipeline, by stage, with a summary per column', async () => {
@@ -226,6 +232,31 @@ describe('funnel page', () => {
 
     const modal = wrapper.findComponent(DealCreateModal)
     expect(modal.props()).toMatchObject({ open: true, pipelineId: 7, stageId: 2 })
+  })
+
+  it('switches the board to the picked pipeline and remembers it', async () => {
+    mockApi()
+    const wrapper = await mountBoard()
+    expect(request).toHaveBeenCalledWith('/companies/c1/pipelines', { query: { page_size: 100 } })
+
+    wrapper.findComponent(USelect).vm.$emit('update:modelValue', 8)
+    await flushPromises()
+
+    expect(useCookie('crm_pipeline').value).toBe(8)
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 8, status: 'open', page_size: 100 } })
+    expect(wrapper.findAll('[data-testid="stage-column"]').map(c => c.find('h2').text())).toEqual(['Onboarding'])
+  })
+
+  it('opens the remembered pipeline, or the first when it no longer exists', async () => {
+    useCookie('crm_pipeline').value = 8 as never
+    mockApi()
+    let wrapper = await mountBoard()
+    expect(wrapper.findComponent(USelect).props('modelValue')).toBe(8)
+
+    clearNuxtData()
+    useCookie('crm_pipeline').value = 99 as never
+    wrapper = await mountBoard()
+    expect(wrapper.findComponent(USelect).props('modelValue')).toBe(7)
   })
 
   it('tells the user when there is no company', async () => {
