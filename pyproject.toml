@@ -19,6 +19,11 @@ dependencies = [
     "django-cors-headers>=4.9.0",
     "django-pghistory>=3.9.2",
     "redis>=5.2",
+    "channels>=4.3.2",
+    "channels-redis>=4.3.0",
+    "websockets>=17.4",
+    "daphne>=4.2.3",
+    "uvicorn>=0.57.0",
 ]
 
 [dependency-groups]
@@ -28,6 +33,7 @@ dev = [
     "pytest-django>=4.11.0",
     "pytest-cov>=6.2.0",
     "ruff>=0.17.6",
+    "pytest-asyncio>=1.5.0",
 ]
 
 [tool.uv]
@@ -38,6 +44,8 @@ DJANGO_SETTINGS_MODULE = "core.settings"
 pythonpath = ["src/backend"]
 testpaths = ["src/backend"]
 python_files = ["tests.py", "test_*.py", "*_tests.py"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --reuse-db"
 filterwarnings = [
     "ignore:No directory at.*staticfiles:UserWarning",
@@ -93,7 +101,7 @@ no_implicit_optional = true
 exclude = ["/migrations/", "/tests/", "conftest\\.py$"]
 
 [[tool.mypy.overrides]]
-module = ["decouple.*", "ninja_jwt.*"]
+module = ["decouple.*", "ninja_jwt.*", "channels.*"]
 ignore_missing_imports = true
 
 [tool.django-stubs]

@@ -65,6 +65,20 @@ def cache_settings(env: Env) -> dict[str, dict[str, Any]]:
     }
 
 
+def channel_layer_settings(env: Env) -> dict[str, dict[str, Any]]:
+    """``CHANNEL_LAYERS``: Redis when ``REDIS_URL`` is set (events cross processes and
+    instances), else in memory (tests, single process)."""
+    url = env("REDIS_URL", default="")
+    if url:
+        return {
+            "default": {
+                "BACKEND": "channels_redis.core.RedisChannelLayer",
+                "CONFIG": {"hosts": [url]},
+            }
+        }
+    return {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+
+
 DEV_FRONTEND_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
 
 

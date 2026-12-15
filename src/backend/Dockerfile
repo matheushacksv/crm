@@ -40,7 +40,7 @@ WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=django:django src/backend/ ./
-RUN chmod +x cmd/django_entrypoint.sh \
+RUN chmod +x cmd/django_entrypoint.sh cmd/realtime_entrypoint.sh \
     && mkdir -p staticfiles && chown django:django staticfiles
 
 USER django

@@ -32,12 +32,6 @@ def _fast_password_hasher(settings):
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-@pytest.fixture(autouse=True)
-def _clear_cache():
-    """Throttle counters live in the cache; don't leak them between tests."""
-    cache.clear()
-
-
 @pytest.fixture
 def password() -> str:
     return DEFAULT_PASSWORD
@@ -103,3 +97,14 @@ def team(make_user, company, make_membership) -> dict[str, Membership]:
 def admin_user(db) -> User:
     """Overrides pytest-django's (admin@example.com clashes with `team`)."""
     return User.objects.create_superuser(email="superuser@example.com", password="x")
+
+
+@pytest.fixture(autouse=True)
+def _no_redis(settings):
+    """Tests never touch Redis, even if a developer's .env sets REDIS_URL: in-memory
+    channel layer, and a per-process cache cleared before each test (throttle counters)."""
+    settings.CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+    settings.CACHES = {
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "tests"}
+    }
+    cache.clear()  # throttle counters must not leak between tests
