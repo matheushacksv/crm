@@ -340,7 +340,8 @@ def create_activity(
         remind_at=_remind_at(due_date, due_time, reminder_minutes, False),
     )
     activity.participants.set(participants)
-    _refresh_counters(activity, stamp={})
+    # A new activity also counts as movement on the deal (the funnel's stagnation uses it).
+    _refresh_counters(activity, stamp=_updated_by(actor.user_id))
     return get_activity(actor, activity.pk)
 
 

@@ -375,7 +375,9 @@ def test_updated_and_deleted_stamps(
     both = make_deal(person_id=person.pk, corporation_id=corporation.pk)
     a = new(actor, both, activity_type)
     for obj in (both, person, corporation):
-        assert type(obj).all_objects.get(pk=obj.pk).last_activity_updated_at is None
+        o = type(obj).all_objects.get(pk=obj.pk)
+        assert o.last_activity_updated_by == actor.user
+        assert o.last_activity_updated_at
     services.update_activity(actor=team["admin"], activity_id=a.pk, note="x")
     for obj in (both, person, corporation):
         o = type(obj).all_objects.get(pk=obj.pk)
