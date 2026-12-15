@@ -216,6 +216,57 @@ describe('deal page activities', () => {
     ])
   })
 
+  it('puts the pinned activities in the focus, latest pinned first, and keeps them in their list', async () => {
+    ACTIVITIES = [
+      activity(1, { subject: 'Ligar', pinned_at: '2026-12-10T10:00:00Z' }),
+      activity(2, { subject: 'Proposta', done: true, pinned_at: '2026-12-12T10:00:00Z' }),
+      activity(3, { subject: 'Reunião' })
+    ]
+    mockApi()
+
+    const wrapper = await mountDeal()
+
+    const subjects = (testid: string) => wrapper.find(`[data-testid="${testid}"]`).findAll('[data-testid="activity-open"]').map(b => b.text())
+    expect(subjects('focus')).toEqual(['Proposta', 'Ligar'])
+    expect(subjects('open-activities')).toEqual(['Ligar', 'Reunião'])
+    expect(subjects('history')).toEqual(['Proposta'])
+    const pins = wrapper.find('[data-testid="open-activities"]').findAll('[data-testid="activity-pin"]')
+    expect(pins.map(b => b.attributes('aria-label'))).toEqual(['Desafixar do foco', 'Fixar no foco'])
+  })
+
+  it('pins and unpins from the card, then reloads', async () => {
+    ACTIVITIES = [activity(1)]
+    mockApi()
+    const wrapper = await mountDeal()
+    expect(wrapper.find('[data-testid="focus"]').exists()).toBe(false)
+
+    ACTIVITIES = [activity(1, { pinned_at: '2026-12-12T10:00:00Z' })]
+    await wrapper.find('[data-testid="activity-pin"]').trigger('click')
+    await flushPromises()
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities/1', { method: 'PATCH', body: { pinned: true } })
+    expect(wrapper.find('[data-testid="focus"]').exists()).toBe(true)
+
+    ACTIVITIES = [activity(1)]
+    await wrapper.find('[data-testid="focus"] [data-testid="activity-pin"]').trigger('click')
+    await flushPromises()
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/activities/1', { method: 'PATCH', body: { pinned: false } })
+    expect(wrapper.find('[data-testid="focus"]').exists()).toBe(false)
+  })
+
+  it('warns when pinning fails', async () => {
+    ACTIVITIES = [activity(1)]
+    mockApi()
+    const wrapper = await mountDeal()
+    request.mockRejectedValueOnce(new Error('boom'))
+
+    await wrapper.find('[data-testid="activity-pin"]').trigger('click')
+    await flushPromises()
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível fixar a atividade', color: 'error' }))
+  })
+
   it('says when there is no activity', async () => {
     mockApi()
 

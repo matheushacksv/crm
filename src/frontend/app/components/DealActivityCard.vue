@@ -35,6 +35,16 @@
       >
         {{ formatDue(activity.due_date, activity.due_time) }}
       </span>
+      <UButton
+        :icon="activity.pinned_at ? 'i-lucide-pin-off' : 'i-lucide-pin'"
+        :color="activity.pinned_at ? 'primary' : 'neutral'"
+        variant="ghost"
+        size="xs"
+        :aria-label="activity.pinned_at ? 'Desafixar do foco' : 'Fixar no foco'"
+        :title="activity.pinned_at ? 'Desafixar do foco' : 'Fixar no foco'"
+        data-testid="activity-pin"
+        @click="emit('togglePin', activity)"
+      />
     </div>
 
     <dl v-if="expanded && details.length" class="mt-2 space-y-1 ps-14 text-xs" data-testid="activity-details">
@@ -54,7 +64,7 @@
 import type { Activity } from '~/utils/activities'
 
 const props = defineProps<{ activity: Activity, expanded: boolean }>()
-const emit = defineEmits<{ open: [Activity], toggleDone: [Activity] }>()
+const emit = defineEmits<{ open: [Activity], toggleDone: [Activity], togglePin: [Activity] }>()
 
 const details = computed(() => {
   const a = props.activity
