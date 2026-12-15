@@ -29,6 +29,17 @@
             data-testid="pipeline-picker"
             @update:model-value="pipelineId = $event"
           />
+          <UTooltip v-if="canCustomize && pipeline" text="Editar funil">
+            <UButton
+              icon="i-lucide-pencil"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Editar funil"
+              data-testid="edit-pipeline"
+              @click="editOpen = true"
+            />
+          </UTooltip>
           <UTooltip v-if="canCustomize" text="Personalizar cards">
             <UButton
               icon="i-lucide-settings"
@@ -148,6 +159,15 @@
         @created="refreshNuxtData('funnel-board')"
       />
       <DealCardSettingsModal v-if="canCustomize" v-model:open="settingsOpen" />
+      <PipelineEditModal
+        v-if="canCustomize && pipeline"
+        v-model:open="editOpen"
+        :pipeline="pipeline"
+        :can-delete="pipelines.length > 1"
+        @saved="refreshNuxtData('funnel-pipelines')"
+        @duplicated="showPipeline"
+        @deleted="showPipeline(null)"
+      />
       <DealHoverCard ref="hoverCard" :fields="layout.tooltip" />
     </template>
   </UDashboardPanel>
@@ -155,18 +175,8 @@
 
 <script setup lang="ts">
 import type { BoardDeal as Deal } from '~/utils/dealCard'
+import type { EditPipeline as Pipeline } from '~/components/PipelineEditModal.vue'
 
-interface Stage {
-  id: number
-  name: string
-  position: number
-}
-
-interface Pipeline {
-  id: number
-  name: string
-  stages: Stage[]
-}
 
 interface StageSummary {
   stage_id: number
@@ -206,6 +216,14 @@ const { data: pipelines, status, error } = await useAsyncData(
 // The picked pipeline sticks across visits; an unknown id (another company, deleted) falls back to the first.
 const pipelineId = useCookie<number | null>('crm_pipeline', { default: () => null })
 const pipeline = computed(() => pipelines.value.find(p => p.id === pipelineId.value) ?? pipelines.value[0] ?? null)
+
+const editOpen = ref(false)
+
+// After a duplicate the board (and the open edit modal) move to the copy; after a delete, to the first pipeline.
+async function showPipeline(id: number | null) {
+  pipelineId.value = id
+  await refreshNuxtData('funnel-pipelines')
+}
 
 // shortcut: loads the 100 newest open deals; columns need paging past that.
 // The summary counts every deal, so the column header stays right.

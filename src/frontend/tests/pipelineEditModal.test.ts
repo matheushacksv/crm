@@ -1,0 +1,241 @@
+import { flushPromises } from '@vue/test-utils'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { UApp, USelect } from '#components'
+import PipelineEditModal from '~/components/PipelineEditModal.vue'
+
+const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
+
+mockNuxtImport('useApi', () => () => ({ request }))
+mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
+
+const PIPELINE = {
+  id: 7,
+  name: 'Vendas',
+  stages: [
+    { id: 1, name: 'Qualificação', position: 0, rotting_days: null },
+    { id: 2, name: 'Proposta', position: 1, rotting_days: 5 },
+    { id: 3, name: 'Negociação', position: 2, rotting_days: null }
+  ]
+}
+
+const URL = '/companies/c1/pipelines/7'
+
+/** Answers deal counts with `deals`; every write succeeds. */
+function mockApi(deals = 0) {
+  request.mockImplementation((url: string, opts?: { method?: string }) => {
+    if (url === '/companies/c1/deals') return { count: deals, next: null, previous: null, results: [] }
+    if (url === `${URL}/duplicate`) return { ...PIPELINE, id: 9, name: 'Vendas (cópia)' }
+    if (opts?.method) return {}
+    throw new Error(`unexpected ${url}`)
+  })
+}
+
+async function mountModal(canDelete = true) {
+  const events: Record<string, unknown[][]> = { 'saved': [], 'duplicated': [], 'deleted': [], 'update:open': [] }
+  const open = ref(false)
+  const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(PipelineEditModal, {
+    'open': open.value,
+    'pipeline': PIPELINE,
+    canDelete,
+    'onSaved': (...args: unknown[]) => events.saved!.push(args),
+    'onDuplicated': (...args: unknown[]) => events.duplicated!.push(args),
+    'onDeleted': (...args: unknown[]) => events.deleted!.push(args),
+    'onUpdate:open': (...args: unknown[]) => events['update:open']!.push(args)
+  }))), { attachTo: document.body })
+  open.value = true
+  await flushPromises()
+  return { wrapper, events }
+}
+
+const all = (testid: string) => [...document.querySelectorAll<HTMLInputElement & HTMLButtonElement>(`[data-testid="${testid}"]`)]
+const one = (testid: string) => all(testid)[0]!
+
+async function type(input: HTMLInputElement, value: string) {
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
+async function click(button: HTMLButtonElement) {
+  button.click()
+  await flushPromises()
+}
+
+const writes = () => request.mock.calls.filter(([, opts]) => opts?.method)
+
+describe('pipeline edit modal', () => {
+  beforeEach(() => {
+    request.mockReset()
+    toastAdd.mockReset()
+    useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('starts from the saved pipeline and saves nothing when nothing changed', async () => {
+    mockApi()
+    const { events } = await mountModal()
+
+    expect(one('pipeline-name').value).toBe('Vendas')
+    expect(all('stage-name').map(i => i.value)).toEqual(['Qualificação', 'Proposta', 'Negociação'])
+    expect(all('stage-rotting').map(i => i.value)).toEqual(['', '5', ''])
+
+    await click(one('pipeline-save'))
+
+    expect(writes()).toEqual([])
+    expect(events['update:open']).toEqual([[false]])
+    expect(events.saved).toHaveLength(1)
+  })
+
+  it('renames, sets the stagnation days and adds a stage', async () => {
+    mockApi()
+    await mountModal()
+
+    await type(one('pipeline-name'), ' Vendas B2B ')
+    await type(all('stage-name')[0]!, 'Lead')
+    await type(all('stage-rotting')[1]!, '')
+    await type(all('stage-rotting')[2]!, '7')
+    await click(one('stage-new'))
+    await type(all('stage-name')[3]!, 'Fechamento')
+    await type(all('stage-rotting')[3]!, '3')
+    await click(one('pipeline-save'))
+
+    expect(writes()).toEqual([
+      [URL, { method: 'PATCH', body: { name: 'Vendas B2B' } }],
+      [`${URL}/stages`, { method: 'POST', body: { name: 'Fechamento', rotting_days: 3 } }],
+      [`${URL}/stages/1`, { method: 'PATCH', body: { name: 'Lead', rotting_days: null } }],
+      [`${URL}/stages/2`, { method: 'PATCH', body: { name: 'Proposta', rotting_days: null } }],
+      [`${URL}/stages/3`, { method: 'PATCH', body: { name: 'Negociação', rotting_days: 7 } }]
+    ])
+  })
+
+  it('deletes a stage without deals', async () => {
+    mockApi(0)
+    await mountModal()
+
+    await click(all('stage-delete')[1]!)
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { stage_id: 2, page_size: 1 } })
+    expect(all('stage-name').map(i => i.value)).toEqual(['Qualificação', 'Negociação'])
+    await click(one('pipeline-save'))
+    expect(writes()).toEqual([[`${URL}/stages/2`, { method: 'DELETE', query: undefined }]])
+  })
+
+  it('asks where the deals of a deleted stage go, and can undo', async () => {
+    mockApi(3)
+    const { wrapper } = await mountModal()
+
+    await click(all('stage-delete')[0]!)
+
+    expect(one('stage-move').textContent).toContain('Mover os 3 negócios para')
+    const target = wrapper.findComponent(USelect)
+    expect(target.props('modelValue')).toBe(2)
+    expect(target.props('items')).toEqual([{ label: 'Proposta', value: 2 }, { label: 'Negociação', value: 3 }])
+
+    target.vm.$emit('update:modelValue', 3)
+    await click(one('pipeline-save'))
+    expect(writes()).toEqual([[`${URL}/stages/1`, { method: 'DELETE', query: { move_to_stage_id: 3 } }]])
+  })
+
+  it('undoes a stage deletion', async () => {
+    mockApi(1)
+    await mountModal()
+
+    await click(all('stage-delete')[0]!)
+    expect(one('stage-move').textContent).toContain('Mover o 1 negócio para')
+    await click([...one('stage-move').querySelectorAll('button')].find(b => b.textContent?.includes('Desfazer'))!)
+
+    expect(all('stage-move')).toHaveLength(0)
+    expect(all('stage-name')).toHaveLength(3)
+  })
+
+  it('drops a new stage without asking and keeps the last stage', async () => {
+    mockApi()
+    await mountModal()
+
+    await click(one('stage-new'))
+    await click(all('stage-delete')[3]!)
+    expect(all('stage-name')).toHaveLength(3)
+    expect(request).not.toHaveBeenCalled()
+
+    await click(all('stage-delete')[0]!)
+    await click(all('stage-delete')[0]!)
+    expect(all('stage-delete')[0]!.disabled).toBe(true)
+  })
+
+  it('refuses blank names and bad stagnation days', async () => {
+    mockApi()
+    await mountModal()
+
+    await type(all('stage-name')[0]!, '  ')
+    await click(one('pipeline-save'))
+    expect(one('pipeline-error').textContent).toContain('Dê um nome a cada etapa.')
+
+    await type(all('stage-name')[0]!, 'Lead')
+    await type(all('stage-rotting')[0]!, '0')
+    await click(one('pipeline-save'))
+    expect(one('pipeline-error').textContent).toContain('A estagnação deve ser')
+
+    await type(all('stage-rotting')[0]!, '2')
+    await type(one('pipeline-name'), '')
+    await click(one('pipeline-save'))
+    expect(one('pipeline-error').textContent).toContain('Dê um nome ao funil.')
+    expect(writes()).toEqual([])
+  })
+
+  it('warns when saving fails and still has the page reload the pipeline', async () => {
+    mockApi()
+    const { events } = await mountModal()
+    request.mockRejectedValueOnce(new Error('boom'))
+
+    await type(one('pipeline-name'), 'Outro')
+    await click(one('pipeline-save'))
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível salvar o funil', color: 'error' }))
+    expect(events['update:open']).toEqual([])
+    expect(events.saved).toHaveLength(1)
+  })
+
+  it('duplicates the pipeline', async () => {
+    mockApi()
+    const { events } = await mountModal()
+
+    await click(one('pipeline-duplicate'))
+
+    expect(request).toHaveBeenCalledWith(`${URL}/duplicate`, { method: 'POST' })
+    expect(events.duplicated).toEqual([[9]])
+  })
+
+  it('deletes an empty pipeline after a confirmation', async () => {
+    mockApi(0)
+    const { events } = await mountModal()
+
+    await click(one('pipeline-delete'))
+    expect(one('pipeline-delete').textContent).toContain('Confirmar exclusão')
+    expect(request).not.toHaveBeenCalled()
+
+    await click(one('pipeline-delete'))
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, page_size: 1 } })
+    expect(writes()).toEqual([[URL, { method: 'DELETE' }]])
+    expect(events.deleted).toHaveLength(1)
+  })
+
+  it('refuses to delete a pipeline with deals, or the only one', async () => {
+    mockApi(2)
+    await mountModal()
+
+    await click(one('pipeline-delete'))
+    await click(one('pipeline-delete'))
+
+    expect(one('pipeline-error').textContent).toContain('Este funil tem 2 negócios. Mova-os para outro funil antes de excluir.')
+    expect(writes()).toEqual([])
+
+    document.body.innerHTML = ''
+    await mountModal(false)
+    expect(one('pipeline-delete').disabled).toBe(true)
+  })
+})

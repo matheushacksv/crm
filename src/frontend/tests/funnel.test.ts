@@ -7,6 +7,7 @@ import USelect from '@nuxt/ui/components/Select.vue'
 import IndexPage from '~/pages/index.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
 import DealCardSettingsModal from '~/components/DealCardSettingsModal.vue'
+import PipelineEditModal from '~/components/PipelineEditModal.vue'
 
 enableAutoUnmount(afterEach)
 
@@ -24,10 +25,10 @@ function page<T>(results: T[]) {
 const PIPELINE = {
   id: 7,
   name: 'Vendas',
-  stages: [{ id: 1, name: 'Qualificação', position: 0 }, { id: 2, name: 'Proposta', position: 1 }]
+  stages: [{ id: 1, name: 'Qualificação', position: 0, rotting_days: null }, { id: 2, name: 'Proposta', position: 1, rotting_days: null }]
 }
 
-const OTHER_PIPELINE = { id: 8, name: 'Pós-venda', stages: [{ id: 3, name: 'Onboarding', position: 0 }] }
+const OTHER_PIPELINE = { id: 8, name: 'Pós-venda', stages: [{ id: 3, name: 'Onboarding', position: 0, rotting_days: null }] }
 
 function deal(id: number, stageId: number, extra = {}) {
   return {
@@ -214,12 +215,37 @@ describe('funnel page', () => {
     expect(wrapper.findComponent(DealCardSettingsModal).props('open')).toBe(true)
   })
 
+  it('lets managers edit the pipeline and follows a duplicate or a delete', async () => {
+    mockApi()
+    const wrapper = await mountBoard()
+
+    await wrapper.find('[data-testid="edit-pipeline"]').trigger('click')
+    const modal = wrapper.findComponent(PipelineEditModal)
+    expect(modal.props()).toMatchObject({ open: true, pipeline: PIPELINE, canDelete: true })
+
+    request.mockClear()
+    modal.vm.$emit('saved')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/companies/c1/pipelines', { query: { page_size: 100 } })
+
+    modal.vm.$emit('duplicated', 8)
+    await flushPromises()
+    expect(useCookie('crm_pipeline').value).toBe(8)
+    expect(wrapper.findComponent(PipelineEditModal).props('pipeline')).toEqual(OTHER_PIPELINE)
+
+    wrapper.findComponent(PipelineEditModal).vm.$emit('deleted')
+    await flushPromises()
+    expect(useCookie('crm_pipeline').value).toBeFalsy()
+    expect(wrapper.findComponent(PipelineEditModal).props('pipeline')).toEqual(PIPELINE)
+  })
+
   it('hides the card settings from members', async () => {
     useCompany().company.value = { ...ACME, role: 'member' }
     mockApi()
     const wrapper = await mountBoard()
 
     expect(wrapper.find('[data-testid="customize-cards"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="edit-pipeline"]').exists()).toBe(false)
     expect(wrapper.findComponent(DealCardSettingsModal).exists()).toBe(false)
   })
 
