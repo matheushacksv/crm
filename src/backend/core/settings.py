@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     "app.deals",
     "app.customfields",
     "app.activities",
+    "app.filters",
     "app.realtime",
 ]
 
