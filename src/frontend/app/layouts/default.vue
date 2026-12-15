@@ -9,7 +9,19 @@
       <template #header="{ collapsed }">
         <div class="flex min-w-0 items-center gap-2.5">
           <AppLogo class="h-5 w-auto shrink-0" />
-          <span v-if="!collapsed" class="truncate font-semibold text-highlighted">
+          <USelect
+            v-if="!collapsed && companies.length > 1"
+            :model-value="company?.id"
+            :items="companies"
+            value-key="id"
+            label-key="name"
+            variant="ghost"
+            class="min-w-0 flex-1 font-semibold"
+            data-testid="company-switcher"
+            aria-label="Trocar de empresa"
+            @update:model-value="onSwitch"
+          />
+          <span v-else-if="!collapsed" class="truncate font-semibold text-highlighted">
             {{ company?.name ?? 'CRM' }}
           </span>
         </div>
@@ -57,7 +69,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 useHead({ bodyAttrs: { class: 'overflow-hidden' } })
 
 const { user, logout } = useAuth()
-const { company } = useCompany()
+const { company, companies, switchCompany } = useCompany()
 
 useReminders().start()
 
@@ -69,6 +81,13 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   { label: 'Pessoas', icon: 'i-lucide-users', to: '/people', active: route.path.startsWith('/people') },
   { label: 'Empresas', icon: 'i-lucide-building-2', to: '/corporations', active: route.path.startsWith('/corporations') }
 ])
+
+// An open deal or person belongs to the old company, so go back to the funnel.
+async function onSwitch(id: string) {
+  if (id === company.value?.id) return
+  switchCompany(id)
+  await navigateTo('/')
+}
 
 const loggingOut = ref(false)
 
