@@ -12,6 +12,9 @@ export interface DealConditions {
 }
 
 /** A saved ("custom") filter, GET /companies/{id}/filters. */
+/** Where a saved filter lives: the kanban's ones and the list's ones never mix. */
+export type FilterScope = 'funnel' | 'list'
+
 export interface SavedFilter {
   id: number
   name: string

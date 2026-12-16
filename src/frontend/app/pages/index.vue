@@ -1,40 +1,52 @@
 <template>
   <UDashboardPanel id="funnel">
     <template #header>
-      <UDashboardNavbar title="Funil">
+      <UDashboardNavbar title="Negócios">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
         <template v-if="company && !editing" #right>
-          <USelect
-            v-model:open="pickerOpen"
-            :model-value="pipeline?.id"
-            :items="pipelines"
-            value-key="id"
-            label-key="name"
-            :ui="PICKER_UI"
-            size="sm"
-            class="max-w-72"
-            aria-label="Funil"
-            data-testid="pipeline-picker"
-            @update:model-value="pipelineId = $event"
-          >
-            <template v-if="canCustomize" #content-bottom>
-              <div class="border-t border-default p-1">
-                <UButton
-                  label="Criar funil"
-                  icon="i-lucide-plus"
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
-                  block
-                  class="justify-start"
-                  data-testid="pipeline-create"
-                  @click="pickerOpen = false; editing = 'new'"
-                />
-              </div>
-            </template>
-          </USelect>
+          <UFieldGroup size="sm">
+            <USelect
+              v-model:open="pickerOpen"
+              :model-value="pipeline?.id"
+              :items="pipelines"
+              value-key="id"
+              label-key="name"
+              :ui="PICKER_UI"
+              size="sm"
+              class="max-w-72"
+              aria-label="Funil"
+              data-testid="pipeline-picker"
+              @update:model-value="pipelineId = $event"
+            >
+              <template v-if="canCustomize" #content-bottom>
+                <div class="border-t border-default p-1">
+                  <UButton
+                    label="Criar funil"
+                    icon="i-lucide-plus"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    block
+                    class="justify-start"
+                    data-testid="pipeline-create"
+                    @click="pickerOpen = false; editing = 'new'"
+                  />
+                </div>
+              </template>
+            </USelect>
+            <UTooltip v-if="canCustomize && pipeline" text="Editar funil">
+              <UButton
+                icon="i-lucide-pencil"
+                color="neutral"
+                variant="outline"
+                aria-label="Editar funil"
+                data-testid="edit-pipeline"
+                @click="editing = 'edit'"
+              />
+            </UTooltip>
+          </UFieldGroup>
           <DealFilterMenu
             v-model="filterKey"
             :groups="dealFilters.groups.value"
@@ -44,27 +56,15 @@
             @create="openFilterModal(null)"
             @edit="openFilterModal"
           />
-          <template v-if="canCustomize">
-            <UTooltip v-if="pipeline" text="Editar funil">
-              <UButton
-                icon="i-lucide-pencil"
-                color="neutral"
-                variant="ghost"
-                aria-label="Editar funil"
-                data-testid="edit-pipeline"
-                @click="editing = 'edit'"
-              />
-            </UTooltip>
-            <UDropdownMenu :items="menuItems" :content="{ align: 'end' }">
-              <UButton
-                icon="i-lucide-ellipsis-vertical"
-                color="neutral"
-                variant="ghost"
-                aria-label="Mais opções"
-                data-testid="funnel-menu"
-              />
-            </UDropdownMenu>
-          </template>
+          <UDropdownMenu v-if="canCustomize" :items="menuItems" :content="{ align: 'end' }">
+            <UButton
+              icon="i-lucide-ellipsis-vertical"
+              color="neutral"
+              variant="ghost"
+              aria-label="Mais opções"
+              data-testid="funnel-menu"
+            />
+          </UDropdownMenu>
         </template>
       </UDashboardNavbar>
       <UDashboardToolbar v-if="!editing">
@@ -252,6 +252,7 @@
         :filter="filterModal.filter"
         :members="dealFilters.members.value"
         :stages="allStages"
+        scope="funnel"
         @saved="onFilterSaved"
         @deleted="onFilterDeleted"
       />
@@ -272,7 +273,7 @@ interface StageSummary {
   total_value: string
 }
 
-useHead({ title: 'Funil | CRM' })
+useHead({ title: 'Negócios | CRM' })
 
 const api = useApi()
 const toast = useToast()
@@ -325,7 +326,7 @@ async function showPipeline(id: number | null) {
 
 // The filter sticks across visits; an unknown key (another company's user, a deleted filter) falls back to the open deals.
 const filterKey = useCookie<string>('crm_deal_filter', { default: () => DEFAULT_FILTER })
-const dealFilters = await useDealFilters()
+const dealFilters = await useDealFilters('funnel')
 const activeFilter = computed(() => dealFilters.find(filterKey.value) ?? dealFilters.find(DEFAULT_FILTER)!)
 const filterModal = reactive<{ open: boolean, filter: SavedFilter | null }>({ open: false, filter: null })
 // Stage conditions may be used on any pipeline: every stage, named with its pipeline.

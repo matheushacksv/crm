@@ -512,6 +512,7 @@ describe('funnel page', () => {
         'Com atividade atrasada', 'Sem atividade agendada', 'Grandes contas'
       ])
       expect(document.body.textContent).toContain('Personalizados')
+      expect(request).toHaveBeenCalledWith('/companies/c1/filters', { query: { page_size: 100, scope: 'funnel' } })
       expect(options().filter(o => o.classList.contains('bg-primary/10')).map(o => o.textContent?.trim())).toEqual(['Todos os negócios abertos'])
     })
 
@@ -575,7 +576,7 @@ describe('funnel page', () => {
 
     it('stars filters into the Favoritos tab', async () => {
       const put = vi.fn()
-      mockApi({ favorites: ['won'], put })
+      mockApi({ favorites: ['won', 'list:lost'], put })
       const wrapper = await mountBoard()
       await openFilters(wrapper)
       expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios ganhos']) // opens on the favorites
@@ -584,7 +585,7 @@ describe('funnel page', () => {
       document.querySelectorAll<HTMLButtonElement>('[data-testid="filter-favorite"]')[6]!.click() // Grandes contas
       await flushPromises()
 
-      expect(put).toHaveBeenCalledWith('/companies/c1/filters/favorites', { method: 'PUT', body: { keys: ['won', 'saved:9'] } })
+      expect(put).toHaveBeenCalledWith('/companies/c1/filters/favorites', { method: 'PUT', body: { keys: ['won', 'list:lost', 'saved:9'] } }) // the list's favorite is kept
       await showTab('Favoritos')
       expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios ganhos', 'Grandes contas'])
     })
@@ -627,6 +628,29 @@ describe('funnel page', () => {
       modal.vm.$emit('deleted', 9)
       await flushPromises()
       expect(useCookie('crm_deal_filter').value).toBe('open')
+    })
+
+    it('edits the active filter from the pencil beside the menu, off for filters the user can\'t change', async () => {
+      useState('auth-user').value = { id: 4, email: 'bia@acme.com', name: null, joined_at: '' }
+      useCompany().company.value = { ...ACME, role: 'member' }
+      useCookie('crm_deal_filter').value = 'saved:9'
+      mockApi()
+      const wrapper = await mountBoard()
+      const pencil = () => wrapper.find('[data-testid="filter-edit-active"]')
+      expect(pencil().attributes('disabled')).toBeDefined() // Ana's company filter, Bia is a member
+
+      useCompany().company.value = ACME // owner
+      await flushPromises()
+      await pencil().trigger('click')
+      await flushPromises()
+      expect(wrapper.findComponent(DealFilterModal).props()).toMatchObject({ open: true, filter: SAVED[0] })
+
+      wrapper.findComponent(DealFilterModal).vm.$emit('update:open', false)
+      await openFilters(wrapper)
+      await showTab('Outros')
+      option('Negócios ganhos').click() // a built-in one
+      await flushPromises()
+      expect(pencil().attributes('disabled')).toBeDefined()
     })
 
     it('puts the star back and warns when saving the favorites fails', async () => {
