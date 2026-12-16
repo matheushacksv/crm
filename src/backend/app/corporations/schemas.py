@@ -5,7 +5,8 @@ from ninja import FilterLookup, Schema
 from pydantic import Field, StringConstraints, model_validator
 
 from app.common.filters import TenantFilter
-from app.people.schemas import EmailIn, EmailOut, PhoneIn, PhoneOut, TagRefOut
+from app.people.schemas import EmailIn, EmailOut, PersonSelection, PhoneIn, PhoneOut, TagRefOut
+from app.tags.schemas import TagChange
 
 CorporationName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
@@ -125,3 +126,43 @@ class CorporationFilter(TenantFilter):
     tag_id: Annotated[int | None, FilterLookup("tags__id")] = None
     state: Annotated[str | None, FilterLookup("state")] = None
     city: Annotated[str | None, FilterLookup("city__iexact")] = None
+
+
+class CorporationSelection(PersonSelection):
+    """Which corporations a bulk action targets: explicit `ids`, or `all` that match the list."""
+
+
+class CorporationBulkChanges(Schema):
+    website: Website | None = None
+    segment: Segment | None = None
+    zip_code: ZipCode | None = None
+    street: Street | None = None
+    number: Number | None = None
+    complement: ShortText | None = None
+    neighborhood: ShortText | None = None
+    city: ShortText | None = None
+    state: State | None = None
+    owner_id: int | None = None
+    tags: TagChange | None = None
+
+    @model_validator(mode="after")
+    def _check_fields(self) -> "CorporationBulkChanges":
+        if not self.model_fields_set:
+            raise ValueError("Send at least one change.")
+        for field in self.model_fields_set - {"owner_id"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
+
+class CorporationBulkUpdateIn(Schema):
+    selection: CorporationSelection
+    changes: CorporationBulkChanges
+
+
+class CorporationBulkDeleteIn(Schema):
+    selection: CorporationSelection
+
+
+class CorporationBulkOut(Schema):
+    count: int

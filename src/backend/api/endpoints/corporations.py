@@ -7,15 +7,28 @@ from ninja_extra.permissions import IsAuthenticated
 from ninja_extra.schemas import PaginatedResponseSchema
 
 from api.endpoints.base import BaseController
-from api.listing import listing
+from api.listing import apply_search, listing
 from app.companies import services as companies
 from app.corporations import services
 from app.corporations.schemas import (
+    CorporationBulkDeleteIn,
+    CorporationBulkOut,
+    CorporationBulkUpdateIn,
     CorporationFilter,
     CorporationIn,
     CorporationOut,
     CorporationPatch,
+    CorporationSelection,
 )
+
+CORPORATION_SEARCH_FIELDS = ["name", "cnpj", "phones__number", "emails__email", "city"]
+
+
+def _selected(actor, selection: CorporationSelection):
+    corporations = services.select_corporations(
+        actor, ids=selection.ids, exclude_ids=selection.exclude_ids
+    )
+    return apply_search(corporations, CORPORATION_SEARCH_FIELDS, selection.search)
 
 
 @api_controller("/companies", tags=["corporations"], permissions=[IsAuthenticated])
@@ -28,7 +41,7 @@ class CorporationController(BaseController):
         url_name="corporation-list",
     )
     @listing(
-        search_fields=["name", "cnpj", "phones__number", "emails__email", "city"],
+        search_fields=CORPORATION_SEARCH_FIELDS,
         ordering_fields={
             "name": Lower("name"),
             "city": Lower("city"),
@@ -41,6 +54,30 @@ class CorporationController(BaseController):
     def list_corporations(self, company_id: UUID, filters: Query[CorporationFilter]):
         actor = companies.get_membership(self.current_user, company_id)
         return services.list_corporations(actor, filters=filters.get_filter_expression())
+
+    @route.post(
+        "/{company_id}/corporations/bulk-update",
+        response=CorporationBulkOut,
+        url_name="corporation-bulk-update",
+    )
+    def bulk_update_corporations(self, company_id: UUID, payload: CorporationBulkUpdateIn):
+        actor = companies.get_membership(self.current_user, company_id)
+        changes = payload.changes.dict(exclude_unset=True)
+        corporations = _selected(actor, payload.selection)
+        count = services.bulk_update_corporations(
+            actor=actor, corporations=corporations, changes=changes
+        )
+        return {"count": count}
+
+    @route.post(
+        "/{company_id}/corporations/bulk-delete",
+        response=CorporationBulkOut,
+        url_name="corporation-bulk-delete",
+    )
+    def bulk_delete_corporations(self, company_id: UUID, payload: CorporationBulkDeleteIn):
+        actor = companies.get_membership(self.current_user, company_id)
+        corporations = _selected(actor, payload.selection)
+        return {"count": services.bulk_delete_corporations(actor=actor, corporations=corporations)}
 
     @route.post(
         "/{company_id}/corporations", response={201: CorporationOut}, url_name="corporation-create"
