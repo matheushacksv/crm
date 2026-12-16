@@ -144,19 +144,27 @@
                 class="relative block cursor-grab rounded-md border p-2.5 shadow-xs active:cursor-grabbing [&>p:last-of-type]:pe-8"
                 :class="[
                   dragging === deal.id ? 'opacity-50' : '',
-                  isRotting(deal, deal.status === 'open' ? stage.rotting_days : null) ? 'border-error bg-error/10' : 'border-default bg-default hover:border-accented'
+                  rotting(deal, stage) ? 'border-error bg-error/10' : 'border-default bg-default hover:border-accented'
                 ]"
-                :data-rotting="isRotting(deal, deal.status === 'open' ? stage.rotting_days : null) || undefined"
+                :data-rotting="rotting(deal, stage) || undefined"
                 data-testid="deal-card"
                 @mouseenter="dragging === null && hoverCard?.enter(deal)"
                 @mouseleave="hoverCard?.leave()"
                 @dragstart="onDragStart($event, deal)"
                 @dragend="dragging = null"
               >
+                <span
+                  v-if="rotting(deal, stage)"
+                  class="absolute end-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-error px-1 text-xs font-semibold text-white"
+                  :title="`Parado há ${idleDays(deal)} dias`"
+                  :aria-label="`Parado há ${idleDays(deal)} dias`"
+                  data-testid="deal-card-idle"
+                >{{ idleDays(deal) }}</span>
                 <!-- Tag colors as thin bars; the names are in the hover summary. -->
                 <div
                   v-if="layout.card.includes('tags') && deal.tags.length"
                   class="mb-1.5 flex flex-wrap gap-1"
+                  :class="rotting(deal, stage) ? 'pe-6' : ''"
                   data-testid="deal-card-tags"
                 >
                   <span
@@ -168,7 +176,7 @@
                     role="img"
                   />
                 </div>
-                <p class="text-sm font-medium break-words text-highlighted">
+                <p class="text-sm font-medium break-words text-highlighted" :class="rotting(deal, stage) ? 'pe-6' : ''">
                   {{ deal.name }}
                 </p>
                 <UBadge
@@ -328,6 +336,9 @@ const { data: board, status: boardStatus, error: boardError } = await useAsyncDa
   },
   { watch: [pipeline, conditions] }
 )
+
+// Won and lost deals never stagnate.
+const rotting = (deal: Deal, stage: Pipeline['stages'][number]) => isRotting(deal, deal.status === 'open' ? stage.rotting_days : null)
 
 const dealsByStage = computed(() => {
   const groups = new Map<number, Deal[]>()
