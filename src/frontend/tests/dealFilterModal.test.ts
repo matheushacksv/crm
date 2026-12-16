@@ -30,6 +30,7 @@ async function mountModal(filter: typeof SAVED | null = null) {
     filter,
     members: MEMBERS,
     stages: STAGES,
+    scope: 'list',
     'onUpdate:open': (...args: unknown[]) => events.open!.push(args),
     'onSaved': (...args: unknown[]) => events.saved!.push(args),
     'onDeleted': (...args: unknown[]) => events.deleted!.push(args)
@@ -134,6 +135,7 @@ describe('custom filter modal', () => {
       body: {
         name: 'Minhas grandes',
         visibility: 'company',
+        scope: 'list',
         conditions: {
           all: [{ entity: 'deal', field: 'status', operator: 'is', value: 'open' }],
           any: [{ entity: 'deal', field: 'value', operator: 'eq', value: 5000 }]

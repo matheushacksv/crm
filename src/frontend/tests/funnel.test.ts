@@ -512,6 +512,7 @@ describe('funnel page', () => {
         'Com atividade atrasada', 'Sem atividade agendada', 'Grandes contas'
       ])
       expect(document.body.textContent).toContain('Personalizados')
+      expect(request).toHaveBeenCalledWith('/companies/c1/filters', { query: { page_size: 100, scope: 'funnel' } })
       expect(options().filter(o => o.classList.contains('bg-primary/10')).map(o => o.textContent?.trim())).toEqual(['Todos os negócios abertos'])
     })
 
@@ -575,7 +576,7 @@ describe('funnel page', () => {
 
     it('stars filters into the Favoritos tab', async () => {
       const put = vi.fn()
-      mockApi({ favorites: ['won'], put })
+      mockApi({ favorites: ['won', 'list:lost'], put })
       const wrapper = await mountBoard()
       await openFilters(wrapper)
       expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios ganhos']) // opens on the favorites
@@ -584,7 +585,7 @@ describe('funnel page', () => {
       document.querySelectorAll<HTMLButtonElement>('[data-testid="filter-favorite"]')[6]!.click() // Grandes contas
       await flushPromises()
 
-      expect(put).toHaveBeenCalledWith('/companies/c1/filters/favorites', { method: 'PUT', body: { keys: ['won', 'saved:9'] } })
+      expect(put).toHaveBeenCalledWith('/companies/c1/filters/favorites', { method: 'PUT', body: { keys: ['won', 'list:lost', 'saved:9'] } }) // the list's favorite is kept
       await showTab('Favoritos')
       expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios ganhos', 'Grandes contas'])
     })

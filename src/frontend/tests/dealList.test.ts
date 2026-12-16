@@ -29,11 +29,26 @@ const DEAL = {
   created_at: '2026-12-01T13:00:00Z'
 }
 
+const SAVED = { id: 9, name: 'Grandes contas', visibility: 'private', conditions: { all: [], any: [] }, owner_id: 1, owner_name: 'Wagner Vinicius' }
+const OPEN = JSON.stringify({ all: [{ entity: 'deal', field: 'status', operator: 'is', value: 'open' }], any: [] })
+const WON = JSON.stringify({ all: [{ entity: 'deal', field: 'status', operator: 'is', value: 'won' }], any: [] })
+
 let deals = { count: 1, next: null, previous: null, results: [DEAL] as unknown[] }
+let favorites: string[] = []
+const put = vi.fn()
+
+const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results })
 
 function serve() {
-  request.mockImplementation(async (url: string) =>
-    url.endsWith('/pipelines') ? { count: 2, next: null, previous: null, results: PIPELINES } : structuredClone(deals))
+  request.mockImplementation(async (url: string, opts?: { method?: string }) => {
+    if (opts?.method === 'PUT') return put(url, opts)
+    if (url.endsWith('/pipelines')) return page(PIPELINES)
+    if (url.endsWith('/members')) return page([])
+    if (url.endsWith('/filters')) return page([SAVED])
+    if (url.endsWith('/filters/favorites')) return { keys: favorites }
+    if (url.endsWith('/deals')) return structuredClone(deals)
+    throw new Error(`unexpected ${url}`)
+  })
 }
 
 function rows() {
@@ -62,10 +77,13 @@ describe('deal list', () => {
   beforeEach(() => {
     request.mockReset()
     deals = { count: 1, next: null, previous: null, results: [DEAL] }
+    favorites = []
+    put.mockReset()
     serve()
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
     useCookie('crm_deal_list_pipeline').value = null
     useCookie('crm_deal_list_sort').value = null
+    useCookie('crm_deal_list_filter').value = null
     clearNuxtData()
   })
 
@@ -78,7 +96,7 @@ describe('deal list', () => {
     await mountPage()
 
     expect(request).toHaveBeenCalledWith('/companies/c1/deals', {
-      query: { search: undefined, pipeline_id: undefined, ordering: '-created_at', page: 1, page_size: 20 }
+      query: { search: undefined, pipeline_id: undefined, conditions: OPEN, ordering: '-created_at', page: 1, page_size: 20 }
     })
     expect(rows()).toEqual([[
       'Wagner Vinicius - CRM', formatMoney('1500.00'), 'Wagner Vinicius', '—', 'Vendas · Proposta', 'Ganho',
@@ -153,5 +171,64 @@ describe('deal list', () => {
 
     const links = [...document.querySelectorAll('[data-testid="deal-view-toggle"] a')]
     expect(links.map(a => [a.getAttribute('href'), a.getAttribute('aria-label')])).toEqual([['/', 'Kanban'], ['/deals', 'Lista']])
+  })
+
+  describe('filters', () => {
+    const options = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="filter-option"]')]
+    async function openFilters(wrapper: Awaited<ReturnType<typeof mountPage>>) {
+      await wrapper.find('[data-testid="filter-menu"]').trigger('click')
+      await flushPromises()
+    }
+
+    it('loads only the list\'s saved filters and shows the open deals by default', async () => {
+      await mountPage()
+
+      expect(request).toHaveBeenCalledWith('/companies/c1/filters', { query: { page_size: 100, scope: 'list' } })
+      expect(lastQuery()).toMatchObject({ conditions: OPEN })
+    })
+
+    it('filters the list, back on the first page, remembers it and clears it with the X', async () => {
+      deals.count = 45
+      const wrapper = await mountPage()
+      wrapper.findComponent(UPagination).vm.$emit('update:page', 2)
+      await flushPromises()
+
+      await openFilters(wrapper)
+      options().find(o => o.textContent?.trim() === 'Negócios ganhos')!.click()
+      await flushPromises()
+
+      expect(lastQuery()).toMatchObject({ conditions: WON, page: 1 })
+      expect(useCookie('crm_deal_list_filter').value).toBe('won')
+
+      await wrapper.find('[data-testid="filter-clear"]').trigger('click')
+      await flushPromises()
+      expect(lastQuery()).toMatchObject({ conditions: OPEN })
+    })
+
+    it('keeps its favorites apart from the kanban\'s', async () => {
+      favorites = ['won', 'list:lost']
+      const wrapper = await mountPage()
+      await openFilters(wrapper)
+      expect(options().map(o => o.textContent?.trim())).toEqual(['Negócios perdidos']) // only the list's
+
+      const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes('Outros'))!
+      tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+      await flushPromises()
+      document.querySelectorAll<HTMLButtonElement>('[data-testid="filter-favorite"]')[1]!.click() // Negócios ganhos
+      await flushPromises()
+
+      expect(put).toHaveBeenCalledWith('/companies/c1/filters/favorites', { method: 'PUT', body: { keys: ['won', 'list:lost', 'list:won'] } })
+    })
+  })
+
+  it('clears the order back to the newest first', async () => {
+    useCookie('crm_deal_list_sort').value = 'value'
+    const wrapper = await mountPage()
+
+    await wrapper.find('[data-testid="sort-clear"]').trigger('click')
+    await flushPromises()
+
+    expect(lastQuery()).toMatchObject({ ordering: '-created_at' })
+    expect(wrapper.find('[data-testid="sort-clear"]').exists()).toBe(false)
   })
 })
