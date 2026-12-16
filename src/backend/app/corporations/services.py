@@ -6,7 +6,7 @@ permissions will be added in a later PR. All reads go through
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -290,6 +290,60 @@ def update_corporation(*, actor: Membership, corporation_id: int, **fields: Any)
         corporation.tags.set(tags)
     _replace_contacts(corporation, phones, emails)
     return get_corporation(actor, corporation.pk)
+
+
+MAX_BULK = 1000
+
+
+def select_corporations(
+    actor: Membership, *, ids: Iterable[int] | None = None, exclude_ids: Iterable[int] = ()
+) -> QuerySet[Corporation]:
+    """The corporations a bulk action targets: explicit `ids` (all must be live corporations
+    of the company, else NotFound) or everything in the list minus `exclude_ids`."""
+    if ids is not None:
+        wanted = set(ids)
+        qs = list_corporations(actor).filter(pk__in=wanted)
+        if wanted - set(qs.values_list("pk", flat=True)):
+            raise NotFound("Corporation not found.")
+        return qs
+    return list_corporations(actor).exclude(pk__in=exclude_ids)
+
+
+def _bulk_pks(corporations: QuerySet[Corporation]) -> list[int]:
+    ordered = corporations.order_by("pk").values_list("pk", flat=True)
+    pks = list(dict.fromkeys(ordered[: MAX_BULK + 1]))
+    if len(pks) > MAX_BULK:
+        raise InvalidData(f"Too many corporations at once (max {MAX_BULK}).")
+    return pks
+
+
+def _tag_ids(actor: Membership, corporation_id: int, change: Mapping[str, Any]) -> list[int]:
+    ids = set(change["ids"])
+    current = {t.pk for t in get_corporation(actor, corporation_id).tags.all()}
+    return sorted({"add": current | ids, "remove": current - ids, "replace": ids}[change["mode"]])
+
+
+# shortcut: one update_corporation per corporation (N queries each); batch it if bulk is slow.
+@transaction.atomic
+def bulk_update_corporations(
+    *, actor: Membership, corporations: QuerySet[Corporation], changes: Mapping[str, Any]
+) -> int:
+    """All or nothing: the first corporation that fails undoes the rest."""
+    pks = _bulk_pks(corporations)
+    fields = {k: v for k, v in changes.items() if k != "tags"}
+    for pk in pks:
+        tags = changes.get("tags")
+        extra = {"tag_ids": _tag_ids(actor, pk, tags)} if tags is not None else {}
+        update_corporation(actor=actor, corporation_id=pk, **fields, **extra)
+    return len(pks)
+
+
+@transaction.atomic
+def bulk_delete_corporations(*, actor: Membership, corporations: QuerySet[Corporation]) -> int:
+    pks = _bulk_pks(corporations)
+    for pk in pks:
+        delete_corporation(actor=actor, corporation_id=pk)
+    return len(pks)
 
 
 def delete_corporation(*, actor: Membership, corporation_id: int) -> None:
