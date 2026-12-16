@@ -68,37 +68,16 @@
       />
 
       <template v-else>
-        <div v-if="pickedCount" class="flex items-center gap-2" data-testid="selection-bar">
-          <span class="text-sm font-medium text-highlighted">
-            {{ pickedCount }} {{ pickedCount === 1 ? 'negócio selecionado' : 'negócios selecionados' }}
-          </span>
-          <UButton label="Limpar seleção" color="neutral" variant="ghost" size="sm" data-testid="selection-clear" @click="clearSelection" />
-          <UTooltip :text="pickedCount > MAX_BULK ? `Selecione no máximo ${MAX_BULK} negócios.` : undefined">
-            <div class="flex gap-2">
-              <UButton
-                label="Editar"
-                icon="i-lucide-pencil"
-                color="neutral"
-                variant="outline"
-                size="sm"
-                :disabled="pickedCount > MAX_BULK"
-                data-testid="selection-edit"
-                @click="bulkOpen = true"
-              />
-              <UButton
-                :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir'"
-                icon="i-lucide-trash-2"
-                color="error"
-                :variant="confirmDelete ? 'solid' : 'ghost'"
-                size="sm"
-                :loading="deleting"
-                :disabled="pickedCount > MAX_BULK"
-                data-testid="selection-delete"
-                @click="removePicked"
-              />
-            </div>
-          </UTooltip>
-        </div>
+        <BulkSelectionBar
+          v-if="pickedCount"
+          :count="pickedCount"
+          :label="`${pickedCount} ${pickedCount === 1 ? 'negócio selecionado' : 'negócios selecionados'}`"
+          too-many="Selecione no máximo 1000 negócios."
+          :deleting="deleting"
+          @clear="clearSelection"
+          @edit="bulkOpen = true"
+          @delete="removePicked"
+        />
         <UTable
           :data="deals"
           :columns="columns"
@@ -147,7 +126,7 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { EditPipeline as Pipeline } from '~/components/PipelineEditor.vue'
-import { NuxtLink, UBadge, UButton, UCheckbox } from '#components'
+import { NuxtLink, UBadge, UButton } from '#components'
 
 interface ListDeal {
   id: number
@@ -167,7 +146,6 @@ defineOptions({ name: 'DealsPage' })
 useHead({ title: 'Negócios | CRM' })
 
 const PAGE_SIZE = 50
-const MAX_BULK = 1000 // the bulk API's limit
 const STATUS_COLORS = { open: 'neutral', won: 'success', lost: 'error' } as const
 
 const api = useApi()
@@ -255,82 +233,18 @@ const { data, status, error, refresh } = await useAsyncData(
   async () => company.value ? fetchPage(1) : null,
   { watch: [company, pipelineChoice, conditions, term, sort] }
 )
-const deals = ref<ListDeal[]>(data.value?.results ?? [])
-const total = computed(() => data.value?.count ?? 0)
-const hasMore = computed(() => deals.value.length < total.value)
-const loadingMore = ref(false)
-let pagesLoaded = 1
-
-watch(data, (first) => {
-  deals.value = first?.results ?? []
-  pagesLoaded = 1
-  clearSelection()
-})
-
-async function loadMore() {
-  if (loadingMore.value || !hasMore.value) return
-  loadingMore.value = true
-  const first = data.value
-  try {
-    const next = await fetchPage(pagesLoaded + 1)
-    if (data.value !== first) return // the list was reloaded meanwhile
-    deals.value.push(...next.results)
-    pagesLoaded++
-  } catch (err) {
-    toast.add({ title: 'Não foi possível carregar mais negócios', description: apiErrorMessage(err), color: 'error' })
-  } finally {
-    loadingMore.value = false
-  }
-}
-
-// The table scrolls inside the panel, not the page.
-function onTableScroll(event: Event) {
-  const el = event.target as HTMLElement
-  if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) loadMore()
-}
-
-// Rows picked one by one, or, once "all" is on, the ones left out of every deal that matches.
-const picked = ref(new Set<number>())
-const allPicked = ref(false)
-const isPicked = (id: number) => allPicked.value !== picked.value.has(id)
-const pickedCount = computed(() => allPicked.value ? total.value - picked.value.size : picked.value.size)
+const {
+  rows: deals, hasMore, loadingMore, loadMore, onTableScroll, pickedCount, clearSelection, selection: selectionWith, selectColumn
+} = useBulkList({ data, fetchPage, loadError: 'Não foi possível carregar mais negócios' })
 const bulkOpen = ref(false)
-const confirmDelete = ref(false)
 const deleting = ref(false)
-watch(pickedCount, () => { confirmDelete.value = false })
-
-function clearSelection() {
-  allPicked.value = false
-  picked.value = new Set()
-}
-
-function togglePicked(id: number) {
-  const next = new Set(picked.value)
-  if (!next.delete(id)) next.add(id)
-  picked.value = next
-}
-
-function toggleAll() {
-  if (pickedCount.value) return clearSelection()
-  allPicked.value = true
-  picked.value = new Set()
-}
-
-const selection = computed(() => allPicked.value
-  ? {
-      all: true,
-      pipeline_id: pipelineId.value,
-      conditions: activeFilter.value.conditions,
-      search: term.value || undefined,
-      exclude_ids: [...picked.value]
-    }
-  : { ids: [...picked.value] })
+const selection = computed(() => selectionWith({
+  pipeline_id: pipelineId.value,
+  conditions: activeFilter.value.conditions,
+  search: term.value || undefined
+}))
 
 async function removePicked() {
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
-    return
-  }
   deleting.value = true
   try {
     const { count } = await api.request<{ count: number }>(`/companies/${company.value!.id}/deals/bulk-delete`, {
@@ -343,7 +257,6 @@ async function removePicked() {
     toast.add({ title: 'Não foi possível excluir os negócios', description: apiErrorMessage(err), color: 'error' })
   } finally {
     deleting.value = false
-    confirmDelete.value = false
   }
 }
 
@@ -368,21 +281,7 @@ function sortable(field: string, label: string): TableColumn<ListDeal>['header']
 }
 
 const columns: TableColumn<ListDeal>[] = [
-  {
-    id: 'select',
-    header: () => h(UCheckbox, {
-      'modelValue': !pickedCount.value ? false : pickedCount.value === total.value ? true : 'indeterminate',
-      'aria-label': 'Selecionar todos',
-      'data-testid': 'select-all',
-      'onUpdate:modelValue': toggleAll
-    }),
-    cell: ({ row }) => h(UCheckbox, {
-      'modelValue': isPicked(row.original.id),
-      'aria-label': `Selecionar ${row.original.name}`,
-      'data-testid': 'select-row',
-      'onUpdate:modelValue': () => togglePicked(row.original.id)
-    })
-  },
+  selectColumn,
   {
     accessorKey: 'name',
     header: sortable('name', 'Título'),
