@@ -10,6 +10,7 @@ from api.endpoints.base import BaseController
 from api.listing import listing
 from app.companies import services as companies
 from app.filters import services
+from app.filters.models import FilterScope
 from app.filters.schemas import (
     FavoritesIn,
     FavoritesOut,
@@ -33,9 +34,9 @@ class FilterController(BaseController):
         ordering_fields={"name": Lower("name"), "created_at": "created_at"},
         default_ordering="name",
     )
-    def list_filters(self, company_id: UUID):
+    def list_filters(self, company_id: UUID, scope: FilterScope | None = None):
         actor = companies.get_membership(self.current_user, company_id)
-        return services.list_filters(actor)
+        return services.list_filters(actor, scope=scope)
 
     @route.post("/{company_id}/filters", response={201: SavedFilterOut}, url_name="filter-create")
     def create_filter(self, company_id: UUID, payload: SavedFilterIn):

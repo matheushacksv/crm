@@ -9,11 +9,17 @@ class Visibility(models.TextChoices):
     COMPANY = "company", "Company"
 
 
+class FilterScope(models.TextChoices):
+    FUNNEL = "funnel", "Funnel"
+    LIST = "list", "List"
+
+
 class SavedFilter(TenantModel):
     """A saved deal filter. The creator is `owner`; `conditions` is the deal condition document."""
 
     name = models.CharField(max_length=100)
     visibility = models.CharField(max_length=20, choices=Visibility, default=Visibility.PRIVATE)
+    scope = models.CharField(max_length=10, choices=FilterScope, default=FilterScope.FUNNEL)
     conditions = models.JSONField(default=dict)
 
     class Meta:

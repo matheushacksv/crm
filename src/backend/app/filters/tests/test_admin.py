@@ -51,7 +51,12 @@ def test_soft_delete_and_restore(admin_client, saved):
 
 
 def test_add(admin_client, team):
-    data = {"company": team["owner"].company_id, "name": "N", "visibility": "private"}
+    data = {
+        "company": team["owner"].company_id,
+        "name": "N",
+        "visibility": "private",
+        "scope": "funnel",
+    }
     assert admin_client.post(url("add"), data).status_code == 302
     assert SavedFilter.objects.get(name="N").conditions == {}
 
