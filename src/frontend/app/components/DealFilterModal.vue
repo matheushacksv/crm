@@ -74,6 +74,7 @@ const props = defineProps<{
   filter: SavedFilter | null // null: a new one
   members: FilterMember[]
   stages: ConditionOptions['stages']
+  scope: FilterScope // for a new one; fixed once created
 }>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ saved: [filter: SavedFilter], deleted: [id: number] }>()
@@ -135,7 +136,7 @@ async function save() {
   try {
     const saved = props.filter
       ? await api.request<SavedFilter>(`${base()}/filters/${props.filter.id}`, { method: 'PATCH', body })
-      : await api.request<SavedFilter>(`${base()}/filters`, { method: 'POST', body })
+      : await api.request<SavedFilter>(`${base()}/filters`, { method: 'POST', body: { ...body, scope: props.scope } })
     emit('saved', saved)
     open.value = false
   }

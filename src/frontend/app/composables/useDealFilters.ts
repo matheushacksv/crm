@@ -7,10 +7,12 @@ interface FilterData {
 const EMPTY: FilterData = { members: [], saved: [], favorites: [] }
 
 /**
- * What the funnel can be filtered by: the built-in filters, one per user, and the saved ones; plus the
- * user's favorites. A part that fails to load is just left out (the built-ins always work).
+ * What the kanban (or the list) can be filtered by: the built-in filters, one per user, and the saved ones of
+ * that scope; plus the user's favorites. A part that fails to load is just left out (the built-ins always work).
+ * Both scopes share one favorites document: the list's keys carry a `list:` prefix.
  */
-export async function useDealFilters() {
+export async function useDealFilters(scope: FilterScope) {
+  const prefix = scope === 'list' ? 'list:' : ''
   const api = useApi()
   const toast = useToast()
   const { company } = useCompany()
@@ -18,12 +20,12 @@ export async function useDealFilters() {
   const base = () => `/companies/${company.value!.id}`
 
   const { data, refresh } = await useAsyncData<FilterData>(
-    'deal-filters',
+    `deal-filters-${scope}`,
     async () => {
       if (!company.value) return EMPTY
       const [members, saved, favorites] = await Promise.all([
         api.request<Page<FilterMember>>(`${base()}/members`, { query: { page_size: 100 } }).then(p => p.results, () => []),
-        api.request<Page<SavedFilter>>(`${base()}/filters`, { query: { page_size: 100 } }).then(p => p.results, () => []),
+        api.request<Page<SavedFilter>>(`${base()}/filters`, { query: { page_size: 100, scope } }).then(p => p.results, () => []),
         api.request<{ keys: string[] }>(`${base()}/filters/favorites`).then(r => r.keys, () => [])
       ])
       return { members, saved, favorites }
@@ -51,9 +53,13 @@ export async function useDealFilters() {
     return [...others, ...users, ...saved].find(f => f.key === key)
   }
 
-  const favorites = computed(() => data.value.favorites)
+  // data.favorites keeps every key (both scopes), so a PUT never drops the other scope's.
+  const favorites = computed(() => data.value.favorites
+    .filter(k => k.startsWith('list:') === (scope === 'list'))
+    .map(k => k.slice(prefix.length)))
 
-  async function toggleFavorite(key: string) {
+  async function toggleFavorite(filterKey: string) {
+    const key = prefix + filterKey
     const before = data.value.favorites
     const keys = before.includes(key) ? before.filter(k => k !== key) : [...before, key]
     data.value = { ...data.value, favorites: keys } // optimistic: the star changes at once

@@ -20,13 +20,32 @@
             aria-label="Funil"
             data-testid="list-pipeline"
           />
+          <DealFilterMenu
+            v-model="filterKey"
+            :groups="dealFilters.groups.value"
+            :favorites="dealFilters.favorites.value"
+            :active="activeFilter"
+            @toggle-favorite="dealFilters.toggleFavorite"
+            @create="openFilterModal(null)"
+            @edit="openFilterModal"
+          />
+          <UButton
+            v-if="sort !== DEFAULT_SORT"
+            label="Limpar ordem"
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            data-testid="sort-clear"
+            @click="sort = DEFAULT_SORT"
+          />
           <UInput
             v-model="search"
             icon="i-lucide-search"
             size="sm"
             placeholder="Buscar por título, pessoa ou empresa"
             aria-label="Buscar negócios"
-            class="w-72"
+            class="w-56"
           />
         </template>
       </UDashboardToolbar>
@@ -60,6 +79,17 @@
           <UPagination v-model:page="page" :total="data!.count" :items-per-page="PAGE_SIZE" />
         </div>
       </template>
+
+      <DealFilterModal
+        v-if="company"
+        v-model:open="filterModal.open"
+        :filter="filterModal.filter"
+        :members="dealFilters.members.value"
+        :stages="allStages"
+        scope="list"
+        @saved="onFilterSaved"
+        @deleted="onFilterDeleted"
+      />
     </template>
   </UDashboardPanel>
 </template>
@@ -117,7 +147,33 @@ const pipelineItems = computed(() => [
 ])
 const stageNames = computed(() => new Map(pipelines.value.flatMap(p => p.stages.map(s => [s.id, { pipeline: p.name, stage: s.name }]))))
 
-const sort = useCookie<string>('crm_deal_list_sort', { default: () => '-created_at' })
+// The list's own filters (scope "list"), remembered apart from the kanban's; same fallback to the open deals.
+const filterKey = useCookie<string>('crm_deal_list_filter', { default: () => DEFAULT_FILTER })
+const dealFilters = await useDealFilters('list')
+const activeFilter = computed(() => dealFilters.find(filterKey.value) ?? dealFilters.find(DEFAULT_FILTER)!)
+// A string, so a reload of the filters that changes nothing doesn't refetch the list.
+const conditions = computed(() => JSON.stringify(activeFilter.value.conditions))
+watch(conditions, () => { page.value = 1 })
+const filterModal = reactive<{ open: boolean, filter: SavedFilter | null }>({ open: false, filter: null })
+const allStages = computed(() => pipelines.value.flatMap(p => p.stages.map(s => ({ value: s.id, label: `${p.name} · ${s.name}` }))))
+
+function openFilterModal(id: number | null) {
+  filterModal.filter = id === null ? null : dealFilters.savedById(id)
+  filterModal.open = true
+}
+
+async function onFilterSaved(filter: SavedFilter) {
+  await dealFilters.refresh()
+  filterKey.value = `saved:${filter.id}`
+}
+
+async function onFilterDeleted(id: number) {
+  await dealFilters.refresh()
+  if (filterKey.value === `saved:${id}`) filterKey.value = DEFAULT_FILTER
+}
+
+const DEFAULT_SORT = '-created_at'
+const sort = useCookie<string>('crm_deal_list_sort', { default: () => DEFAULT_SORT })
 const search = ref('')
 const term = ref('') // the search, debounced
 const page = ref(1)
@@ -140,13 +196,14 @@ const { data, status, error } = await useAsyncData(
       query: {
         search: term.value || undefined,
         pipeline_id: pipelineChoice.value === 'all' ? undefined : pipelineChoice.value,
+        conditions: conditions.value,
         ordering: sort.value,
         page: page.value,
         page_size: PAGE_SIZE
       }
     })
   },
-  { watch: [company, pipelineChoice, term, sort, page] }
+  { watch: [company, pipelineChoice, conditions, term, sort, page] }
 )
 
 // A header that sorts by its field: a first click ascending, the next ones flip it.
