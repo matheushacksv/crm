@@ -1,11 +1,11 @@
-# syntax=docker/dockerfile:1.7
 # Build context: repository root (needs pyproject.toml + uv.lock)
 #   docker build -f src/backend/Dockerfile -t crm-backend .
 
+# Official images through AWS's Docker Hub mirror (Docker Hub rate-limits anonymous pulls).
 ARG PYTHON_VERSION=3.13
 
 # ---------- Stage 1: resolve and install dependencies ----------
-FROM python:${PYTHON_VERSION}-alpine AS builder
+FROM public.ecr.aws/docker/library/python:${PYTHON_VERSION}-alpine AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 
@@ -28,7 +28,7 @@ RUN find /opt/venv -type d -path "*/locale/*" -prune \
     && find /opt/venv -type d -name tests -prune -exec rm -rf {} +
 
 # ---------- Stage 2: minimal runtime ----------
-FROM python:${PYTHON_VERSION}-alpine AS runtime
+FROM public.ecr.aws/docker/library/python:${PYTHON_VERSION}-alpine AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
