@@ -47,7 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:19-alpine
+        # The official image through AWS's Docker Hub mirror: Docker Hub rate-limits the runners' anonymous pulls (429).
+        image: public.ecr.aws/docker/library/postgres:19-alpine
         env:
           POSTGRES_DB: crm
           POSTGRES_USER: crm
