@@ -6,7 +6,7 @@ permissions will be added in a later PR. All reads go through
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -206,6 +206,59 @@ def update_person(*, actor: Membership, person_id: int, **fields: Any) -> Person
         person.tags.set(tags)
     _replace_contacts(person, phones, emails)
     return get_person(actor, person.pk)
+
+
+MAX_BULK = 1000
+
+
+def select_people(
+    actor: Membership, *, ids: Iterable[int] | None = None, exclude_ids: Iterable[int] = ()
+) -> QuerySet[Person]:
+    """The people a bulk action targets: explicit `ids` (all must be live people of the
+    company, else NotFound) or everything in the list minus `exclude_ids`."""
+    if ids is not None:
+        wanted = set(ids)
+        qs = list_people(actor).filter(pk__in=wanted)
+        if wanted - set(qs.values_list("pk", flat=True)):
+            raise NotFound("Person not found.")
+        return qs
+    return list_people(actor).exclude(pk__in=exclude_ids)
+
+
+def _bulk_pks(people: QuerySet[Person]) -> list[int]:
+    pks = list(dict.fromkeys(people.order_by("pk").values_list("pk", flat=True)[: MAX_BULK + 1]))
+    if len(pks) > MAX_BULK:
+        raise InvalidData(f"Too many people at once (max {MAX_BULK}).")
+    return pks
+
+
+def _tag_ids(actor: Membership, person_id: int, change: Mapping[str, Any]) -> list[int]:
+    ids = set(change["ids"])
+    current = {t.pk for t in get_person(actor, person_id).tags.all()}
+    return sorted({"add": current | ids, "remove": current - ids, "replace": ids}[change["mode"]])
+
+
+# shortcut: one update_person per person (N queries each); batch it if bulk edits get slow.
+@transaction.atomic
+def bulk_update_people(
+    *, actor: Membership, people: QuerySet[Person], changes: Mapping[str, Any]
+) -> int:
+    """All or nothing: the first person that fails undoes the rest."""
+    pks = _bulk_pks(people)
+    fields = {k: v for k, v in changes.items() if k != "tags"}
+    for pk in pks:
+        tags = changes.get("tags")
+        extra = {"tag_ids": _tag_ids(actor, pk, tags)} if tags is not None else {}
+        update_person(actor=actor, person_id=pk, **fields, **extra)
+    return len(pks)
+
+
+@transaction.atomic
+def bulk_delete_people(*, actor: Membership, people: QuerySet[Person]) -> int:
+    pks = _bulk_pks(people)
+    for pk in pks:
+        delete_person(actor=actor, person_id=pk)
+    return len(pks)
 
 
 def delete_person(*, actor: Membership, person_id: int) -> None:
