@@ -203,13 +203,14 @@ describe('funnel page', () => {
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
   })
 
-  it('marks in red the cards stagnated past their stage days', async () => {
+  it('marks in red the cards stagnated past their stage days, with the days without a change', async () => {
     const recent = new Date().toISOString()
+    const fiveDaysAgo = new Date(Date.now() - 5.5 * 86_400_000).toISOString()
     const stages = PIPELINE.stages.map((s, i) => ({ ...s, rotting_days: i === 0 ? 3 : null }))
     mockApi({
       pipelines: [{ ...PIPELINE, stages }],
       deals: [
-        deal(1, 1, { updated_at: '2020-01-01T00:00:00Z' }),
+        deal(1, 1, { updated_at: fiveDaysAgo }),
         deal(2, 1, { updated_at: '2020-01-01T00:00:00Z', last_activity_updated_at: recent }),
         deal(3, 2, { updated_at: '2020-01-01T00:00:00Z' })
       ]
@@ -220,6 +221,9 @@ describe('funnel page', () => {
     const cards = wrapper.findAll('[data-testid="deal-card"]')
     expect(cards.map(c => c.attributes('data-rotting') ?? null)).toEqual(['true', null, null])
     expect(cards[0]!.classes()).toContain('border-error')
+    expect(cards.map(c => c.find('[data-testid="deal-card-idle"]').exists() ? c.find('[data-testid="deal-card-idle"]').text() : null))
+      .toEqual(['5', null, null])
+    expect(cards[0]!.find('[data-testid="deal-card-idle"]').attributes('aria-label')).toBe('Parado há 5 dias')
   })
 
   it('shows the deal tags as color bars, with the default card fields', async () => {

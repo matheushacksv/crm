@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { isRotting } from '~/utils/dealCard'
+import { idleDays, isRotting } from '~/utils/dealCard'
 
 const NOW = new Date('2026-12-15T12:00:00Z')
+
+describe('idleDays', () => {
+  it('counts whole days since the latest of the deal change and its activities', () => {
+    expect(idleDays({ updated_at: '2026-12-10T13:00:00Z', last_activity_updated_at: null }, NOW)).toBe(4)
+    expect(idleDays({ updated_at: '2026-11-01T00:00:00Z', last_activity_updated_at: '2026-12-15T01:00:00Z' }, NOW)).toBe(0)
+  })
+})
 
 describe('isRotting', () => {
   it('never rots when the stage has no stagnation days', () => {

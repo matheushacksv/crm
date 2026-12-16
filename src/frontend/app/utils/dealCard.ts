@@ -59,11 +59,22 @@ export interface BoardDeal {
 
 const DAY = 86_400_000
 
-/** Stagnated: more than `rottingDays` without a change to the deal or to its activities. */
-export function isRotting(deal: Pick<BoardDeal, 'updated_at' | 'last_activity_updated_at'>, rottingDays: number | null, now = new Date()): boolean {
-  if (!rottingDays) return false
+type Changes = Pick<BoardDeal, 'updated_at' | 'last_activity_updated_at'>
+
+/** Milliseconds since the last change to the deal or to its activities. */
+function idleMs(deal: Changes, now: Date): number {
   const last = Math.max(Date.parse(deal.updated_at), deal.last_activity_updated_at ? Date.parse(deal.last_activity_updated_at) : 0)
-  return now.getTime() - last > rottingDays * DAY
+  return now.getTime() - last
+}
+
+/** Stagnated: more than `rottingDays` without a change to the deal or to its activities. */
+export function isRotting(deal: Changes, rottingDays: number | null, now = new Date()): boolean {
+  return !!rottingDays && idleMs(deal, now) > rottingDays * DAY
+}
+
+/** Whole days without a change: the number on a stagnated card. */
+export function idleDays(deal: Changes, now = new Date()): number {
+  return Math.floor(idleMs(deal, now) / DAY)
 }
 
 export function dealContact(deal: BoardDeal): string {
