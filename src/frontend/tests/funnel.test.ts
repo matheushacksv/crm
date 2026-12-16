@@ -144,6 +144,7 @@ describe('funnel page', () => {
     useCompany().company.value = ACME
     useCookie('crm_pipeline').value = null
     useCookie('crm_deal_filter').value = null
+    useCookie('crm_deal_sort').value = null
   })
 
   it('shows the open deals of the first pipeline, by stage, with a summary per column', async () => {
@@ -154,7 +155,7 @@ describe('funnel page', () => {
 
     const wrapper = await mountBoard()
 
-    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, conditions: OPEN, page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, conditions: OPEN, ordering: '-created_at', page_size: 100 } })
     expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, conditions: OPEN } })
     const columns = wrapper.findAll('[data-testid="stage-column"]')
     expect(columns.map(c => c.find('h2').text())).toEqual(['Qualificação', 'Proposta'])
@@ -352,6 +353,19 @@ describe('funnel page', () => {
     expect(modal.props()).toMatchObject({ open: true, pipelineId: 7, stageId: 2 })
   })
 
+  it('orders the cards as picked and remembers it', async () => {
+    mockApi()
+    const wrapper = await mountBoard()
+    const select = wrapper.findAllComponents(USelect).find(s => s.vm.$attrs['data-testid'] === 'deal-sort')!
+    expect(select.props('modelValue')).toBe('-created_at')
+
+    select.vm.$emit('update:modelValue', '-value')
+    await flushPromises()
+
+    expect(useCookie('crm_deal_sort').value).toBe('-value')
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, conditions: OPEN, ordering: '-value', page_size: 100 } })
+  })
+
   it('switches the board to the picked pipeline and remembers it', async () => {
     mockApi()
     const wrapper = await mountBoard()
@@ -361,7 +375,7 @@ describe('funnel page', () => {
     await flushPromises()
 
     expect(useCookie('crm_pipeline').value).toBe(8)
-    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 8, conditions: OPEN, page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 8, conditions: OPEN, ordering: '-created_at', page_size: 100 } })
     expect(wrapper.findAll('[data-testid="stage-column"]').map(c => c.find('h2').text())).toEqual(['Onboarding'])
   })
 
