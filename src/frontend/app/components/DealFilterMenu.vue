@@ -8,13 +8,13 @@
       color="neutral"
       variant="outline"
       size="sm"
-      class="max-w-56"
+      class="max-w-72"
       :ui="{ label: 'truncate' }"
       data-testid="filter-menu"
     />
 
     <template #content>
-      <div class="flex w-72 flex-col gap-2 p-2">
+      <div class="flex w-80 flex-col gap-2 p-2">
         <UTabs v-model="tab" :items="tabs" :content="false" size="xs" variant="link" />
 
         <ul class="max-h-80 overflow-y-auto" data-testid="filter-options">
@@ -25,8 +25,8 @@
             <li v-for="filter in section.filters" :key="filter.key" class="group flex items-center gap-1">
               <button
                 type="button"
-                class="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-start text-sm hover:bg-elevated"
-                :class="filter.key === modelValue ? 'font-semibold text-primary' : 'text-default'"
+                class="min-w-0 flex-1 rounded-md px-2 py-1.5 text-start text-sm break-words"
+                :class="filter.key === modelValue ? 'bg-primary/10 text-primary' : 'text-default hover:bg-elevated'"
                 data-testid="filter-option"
                 @click="pick(filter.key)"
               >

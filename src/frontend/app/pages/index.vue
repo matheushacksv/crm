@@ -12,8 +12,9 @@
             :items="pipelines"
             value-key="id"
             label-key="name"
+            :ui="PICKER_UI"
             size="sm"
-            class="w-56"
+            class="max-w-72"
             aria-label="Funil"
             data-testid="pipeline-picker"
             @update:model-value="pipelineId = $event"
@@ -43,15 +44,6 @@
             @create="openFilterModal(null)"
             @edit="openFilterModal"
           />
-          <USelect
-            v-model="sort"
-            :items="SORT_ITEMS"
-            icon="i-lucide-arrow-up-down"
-            size="sm"
-            class="w-52"
-            aria-label="Ordenar negócios"
-            data-testid="deal-sort"
-          />
           <template v-if="canCustomize">
             <UTooltip v-if="pipeline" text="Editar funil">
               <UButton
@@ -76,7 +68,20 @@
         </template>
       </UDashboardNavbar>
       <UDashboardToolbar v-if="!editing">
-        <DealViewToggle />
+        <template #left>
+          <DealViewToggle />
+        </template>
+        <template v-if="company" #right>
+          <USelect
+            v-model="sort"
+            :items="SORT_ITEMS"
+            :ui="PICKER_UI"
+            icon="i-lucide-arrow-up-down"
+            size="sm"
+            aria-label="Ordenar negócios"
+            data-testid="deal-sort"
+          />
+        </template>
       </UDashboardToolbar>
     </template>
 

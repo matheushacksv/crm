@@ -358,6 +358,8 @@ describe('funnel page', () => {
     const wrapper = await mountBoard()
     const select = wrapper.findAllComponents(USelect).find(s => s.vm.$attrs['data-testid'] === 'deal-sort')!
     expect(select.props('modelValue')).toBe('-created_at')
+    expect(select.props('ui')).toEqual(PICKER_UI)
+    expect(wrapper.findComponent(USelect).props('ui')).toEqual(PICKER_UI) // the pipeline picker
 
     select.vm.$emit('update:modelValue', '-value')
     await flushPromises()
@@ -496,6 +498,7 @@ describe('funnel page', () => {
         'Com atividade atrasada', 'Sem atividade agendada', 'Grandes contas'
       ])
       expect(document.body.textContent).toContain('Personalizados')
+      expect(options().filter(o => o.classList.contains('bg-primary/10')).map(o => o.textContent?.trim())).toEqual(['Todos os negócios abertos'])
     })
 
     it('filters the board by a user from the Usuários tab and remembers it', async () => {
