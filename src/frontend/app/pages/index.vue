@@ -43,6 +43,15 @@
             @create="openFilterModal(null)"
             @edit="openFilterModal"
           />
+          <USelect
+            v-model="sort"
+            :items="SORT_ITEMS"
+            icon="i-lucide-arrow-up-down"
+            size="sm"
+            class="w-52"
+            aria-label="Ordenar negócios"
+            data-testid="deal-sort"
+          />
           <template v-if="canCustomize">
             <UTooltip v-if="pipeline" text="Editar funil">
               <UButton
@@ -320,7 +329,20 @@ async function onFilterDeleted(id: number) {
 // A string, so a reload of the filters that changes nothing doesn't refetch the board.
 const conditions = computed(() => JSON.stringify(activeFilter.value.conditions))
 
-// shortcut: loads the 100 newest matching deals; columns need paging past that.
+// Order of the cards inside each column; remembered like the pipeline and the filter.
+const SORT_ITEMS = [
+  { value: 'next_activity_at', label: 'Próxima atividade: mais próxima' },
+  { value: '-next_activity_at', label: 'Próxima atividade: mais distante' },
+  { value: '-value', label: 'Valor: maior primeiro' },
+  { value: 'value', label: 'Valor: menor primeiro' },
+  { value: '-created_at', label: 'Criação: mais novos primeiro' },
+  { value: 'created_at', label: 'Criação: mais antigos primeiro' },
+  { value: '-updated_at', label: 'Atualização: mais recentes' },
+  { value: 'updated_at', label: 'Atualização: parados há mais tempo' }
+]
+const sort = useCookie<string>('crm_deal_sort', { default: () => '-created_at' })
+
+// shortcut: loads the 100 first matching deals in the chosen order; columns need paging past that.
 // The summary counts every deal, so the column header stays right.
 const { data: board, status: boardStatus, error: boardError } = await useAsyncData(
   'funnel-board',
@@ -329,12 +351,12 @@ const { data: board, status: boardStatus, error: boardError } = await useAsyncDa
     const url = `/companies/${company.value.id}/deals`
     const query = { pipeline_id: pipeline.value.id, conditions: conditions.value }
     const [deals, summary] = await Promise.all([
-      api.request<Page<Deal>>(url, { query: { ...query, page_size: 100 } }),
+      api.request<Page<Deal>>(url, { query: { ...query, ordering: sort.value, page_size: 100 } }),
       api.request<StageSummary[]>(`${url}/summary`, { query })
     ])
     return { shows: `${pipeline.value.id} ${query.conditions}`, deals: deals.results, summary }
   },
-  { watch: [pipeline, conditions] }
+  { watch: [pipeline, conditions, sort] }
 )
 
 // Won and lost deals never stagnate.

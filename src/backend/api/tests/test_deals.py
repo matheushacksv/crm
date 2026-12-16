@@ -1,7 +1,9 @@
 import json
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 
 from app.companies.models import Company, Role
 from app.corporations import services as corp_services
@@ -263,6 +265,14 @@ class TestList:
         assert names(client, company, {"ordering": "name"}) == ["alpha", "Big deal", "Zeta"]
         assert names(client, company, {"ordering": "-value"}) == ["alpha", "Zeta", "Big deal"]
         assert names(client, company, {"ordering": "value"}) == ["Big deal", "Zeta", "alpha"]
+        # Next activity: soonest first, deals without one last (either direction).
+        now = timezone.now()
+        Deal.objects.filter(name="Zeta").update(next_activity_at=now + timedelta(days=2))
+        Deal.objects.filter(name="alpha").update(next_activity_at=now - timedelta(days=1))
+        soonest = names(client, company, {"ordering": "next_activity_at"})
+        assert soonest == ["alpha", "Zeta", "Big deal"]
+        latest = names(client, company, {"ordering": "-next_activity_at"})
+        assert latest == ["Zeta", "alpha", "Big deal"]
 
     def test_filters(self, as_, team, company, pipe, deal, person, corporation):
         _, stages = pipe
