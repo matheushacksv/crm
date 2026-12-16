@@ -1,7 +1,7 @@
 <template>
   <UDashboardPanel id="deals">
     <template #header>
-      <UDashboardNavbar title="Funil">
+      <UDashboardNavbar title="Negócios">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>

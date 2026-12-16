@@ -629,6 +629,29 @@ describe('funnel page', () => {
       expect(useCookie('crm_deal_filter').value).toBe('open')
     })
 
+    it('edits the active filter from the pencil beside the menu, off for filters the user can\'t change', async () => {
+      useState('auth-user').value = { id: 4, email: 'bia@acme.com', name: null, joined_at: '' }
+      useCompany().company.value = { ...ACME, role: 'member' }
+      useCookie('crm_deal_filter').value = 'saved:9'
+      mockApi()
+      const wrapper = await mountBoard()
+      const pencil = () => wrapper.find('[data-testid="filter-edit-active"]')
+      expect(pencil().attributes('disabled')).toBeDefined() // Ana's company filter, Bia is a member
+
+      useCompany().company.value = ACME // owner
+      await flushPromises()
+      await pencil().trigger('click')
+      await flushPromises()
+      expect(wrapper.findComponent(DealFilterModal).props()).toMatchObject({ open: true, filter: SAVED[0] })
+
+      wrapper.findComponent(DealFilterModal).vm.$emit('update:open', false)
+      await openFilters(wrapper)
+      await showTab('Outros')
+      option('Negócios ganhos').click() // a built-in one
+      await flushPromises()
+      expect(pencil().attributes('disabled')).toBeDefined()
+    })
+
     it('puts the star back and warns when saving the favorites fails', async () => {
       mockApi({ put: vi.fn().mockRejectedValue(new Error('offline')) })
       const wrapper = await mountBoard()
