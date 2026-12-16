@@ -8,6 +8,7 @@ from pydantic import Field, StringConstraints, model_validator
 from app.common.filters import TenantFilter
 from app.deals.models import Currency, DealStatus
 from app.people.schemas import TagRefOut
+from app.tags.schemas import TagChange
 
 DealName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 LostReason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
@@ -86,11 +87,6 @@ class DealSelection(Schema):
         elif not self.all:
             raise ValueError("Send either ids or all.")
         return self
-
-
-class TagChange(Schema):
-    mode: Literal["add", "remove", "replace"]
-    ids: list[int]
 
 
 class DealBulkChanges(Schema):

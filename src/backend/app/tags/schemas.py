@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from ninja import FilterLookup, Schema
 from pydantic import StringConstraints, model_validator
@@ -42,3 +42,10 @@ class TagOut(Schema):
 
 class TagFilter(TenantFilter):
     entity: Annotated[TagEntity | None, FilterLookup("entity")] = None
+
+
+class TagChange(Schema):
+    """Bulk tag edit shared by the deal and person bulk updates."""
+
+    mode: Literal["add", "remove", "replace"]
+    ids: list[int]

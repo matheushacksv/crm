@@ -6,6 +6,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from app.common.contacts import EmailType, PhoneType
 from app.common.filters import TenantFilter
+from app.tags.schemas import TagChange
 
 PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 Cpf = Annotated[str, StringConstraints(max_length=14)]
@@ -132,3 +133,50 @@ class PersonFilter(TenantFilter):
     owner_id: Annotated[int | None, FilterLookup("owner_id")] = None
     tag_id: Annotated[int | None, FilterLookup("tags__id")] = None
     corporation_id: Annotated[int | None, FilterLookup("corporation_id")] = None
+
+
+class PersonSelection(Schema):
+    """Which people a bulk action targets: explicit `ids`, or `all` that match the list."""
+
+    ids: list[int] | None = None
+    all: bool = False
+    search: str | None = None
+    exclude_ids: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _one_mode(self) -> "PersonSelection":
+        if self.ids is not None:
+            if not self.ids:
+                raise ValueError("ids cannot be empty.")
+            if self.all or self.search is not None or self.exclude_ids:
+                raise ValueError("Send either ids or all, not both.")
+        elif not self.all:
+            raise ValueError("Send either ids or all.")
+        return self
+
+
+class PersonBulkChanges(Schema):
+    owner_id: int | None = None
+    corporation_id: int | None = None
+    tags: TagChange | None = None
+
+    @model_validator(mode="after")
+    def _check_fields(self) -> "PersonBulkChanges":
+        if not self.model_fields_set:
+            raise ValueError("Send at least one change.")
+        if "tags" in self.model_fields_set and self.tags is None:
+            raise ValueError("tags cannot be null.")
+        return self
+
+
+class PersonBulkUpdateIn(Schema):
+    selection: PersonSelection
+    changes: PersonBulkChanges
+
+
+class PersonBulkDeleteIn(Schema):
+    selection: PersonSelection
+
+
+class PersonBulkOut(Schema):
+    count: int
