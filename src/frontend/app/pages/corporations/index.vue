@@ -34,17 +34,45 @@
       />
 
       <template v-else>
+        <BulkSelectionBar
+          v-if="pickedCount"
+          :count="pickedCount"
+          :label="`${pickedCount} ${pickedCount === 1 ? 'empresa selecionada' : 'empresas selecionadas'}`"
+          too-many="Selecione no máximo 1000 empresas."
+          :deleting="deleting"
+          @clear="clearSelection"
+          @edit="bulkOpen = true"
+          @delete="removePicked"
+        />
         <UTable
-          :data="data?.results ?? []"
+          :data="corporations"
           :columns="columns"
           :loading="status === 'pending'"
           empty="Nenhuma empresa encontrada."
           data-testid="corporations-table"
+          @scroll.passive="onTableScroll"
         />
-        <div v-if="(data?.count ?? 0) > PAGE_SIZE" class="flex justify-end">
-          <UPagination v-model:page="page" :total="data!.count" :items-per-page="PAGE_SIZE" />
+        <!-- Scrolling the table loads the next page; the button is there for keyboards and tall screens. -->
+        <div v-if="hasMore" class="flex justify-center">
+          <UButton
+            label="Carregar mais"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :loading="loadingMore"
+            data-testid="load-more"
+            @click="loadMore"
+          />
         </div>
       </template>
+
+      <CorporationBulkEditPanel
+        v-if="company"
+        v-model:open="bulkOpen"
+        :count="pickedCount"
+        :selection="selection"
+        @saved="refresh"
+      />
     </template>
   </UDashboardPanel>
 </template>
@@ -67,37 +95,61 @@ interface Corporation {
 
 defineOptions({ name: 'CorporationsPage' })
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 50
 
 const api = useApi()
+const toast = useToast()
 const { company } = useCompany()
 
 const search = ref('')
 const term = ref('') // the search, debounced
-const page = ref(1)
 
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(search, (value) => {
   clearTimeout(timer)
   timer = setTimeout(() => {
     term.value = value.trim()
-    page.value = 1
   }, 300)
 })
 onBeforeUnmount(() => clearTimeout(timer))
 
-const { data, status, error } = await useAsyncData(
+function fetchPage(page: number) {
+  return api.request<Page<Corporation>>(`/companies/${company.value!.id}/corporations`, {
+    query: { search: term.value || undefined, page, page_size: PAGE_SIZE }
+  })
+}
+
+// The first page; scrolling appends the next ones to `corporations`.
+const { data, status, error, refresh } = await useAsyncData(
   'corporations',
-  async () => {
-    if (!company.value) return null
-    return api.request<Page<Corporation>>(`/companies/${company.value.id}/corporations`, {
-      query: { search: term.value || undefined, page: page.value, page_size: PAGE_SIZE }
-    })
-  },
-  { watch: [company, term, page] }
+  async () => company.value ? fetchPage(1) : null,
+  { watch: [company, term] }
 )
+const {
+  rows: corporations, hasMore, loadingMore, loadMore, onTableScroll, pickedCount, clearSelection, selection: selectionWith, selectColumn
+} = useBulkList({ data, fetchPage, loadError: 'Não foi possível carregar mais empresas' })
+const bulkOpen = ref(false)
+const deleting = ref(false)
+const selection = computed(() => selectionWith({ search: term.value || undefined }))
+
+async function removePicked() {
+  deleting.value = true
+  try {
+    const { count } = await api.request<{ count: number }>(`/companies/${company.value!.id}/corporations/bulk-delete`, {
+      method: 'POST',
+      body: { selection: selection.value }
+    })
+    toast.add({ title: count === 1 ? '1 empresa excluída' : `${count} empresas excluídas`, color: 'success' })
+    await refresh()
+  } catch (err) {
+    toast.add({ title: 'Não foi possível excluir as empresas', description: apiErrorMessage(err), color: 'error' })
+  } finally {
+    deleting.value = false
+  }
+}
 
 const columns: TableColumn<Corporation>[] = [
+  selectColumn,
   {
     accessorKey: 'name',
     header: 'Nome',
