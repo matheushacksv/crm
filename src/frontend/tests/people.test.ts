@@ -1,12 +1,14 @@
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import UPagination from '@nuxt/ui/components/Pagination.vue'
+import { UApp } from '#components'
+import PersonBulkEditPanel from '~/components/PersonBulkEditPanel.vue'
 import PeoplePage from '~/pages/people/index.vue'
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }))
+const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
 mockNuxtImport('useApi', () => () => ({ request }))
+mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 
 const ANA = {
   id: 1,
@@ -22,8 +24,13 @@ const ANA = {
 }
 const CAIO = { ...ANA, id: 2, name: 'Caio', corporation_name: null, owner_name: null, phones: [], emails: [], open_deals_count: 0 }
 
-function serve(results: unknown[], count = results.length) {
-  request.mockResolvedValue({ count, next: null, previous: null, results })
+const post = vi.fn()
+
+function serve(results: unknown[], count = results.length, next: unknown[] = []) {
+  request.mockImplementation(async (url: string, opts?: { method?: string, query?: { page?: number } }) => {
+    if (opts?.method === 'POST') return post(url, opts)
+    return { count, next: null, previous: null, results: opts?.query?.page === 2 ? next : results }
+  })
 }
 
 function rows() {
@@ -34,7 +41,8 @@ function rows() {
 let mounted: { unmount: () => void } | undefined
 
 async function mountPage() {
-  const wrapper = await mountSuspended(PeoplePage, { attachTo: document.body })
+  // UApp provides what the selection bar's tooltip needs, as in the real app.
+  const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(PeoplePage))), { attachTo: document.body })
   mounted = wrapper
   await flushPromises()
   return wrapper
@@ -43,6 +51,8 @@ async function mountPage() {
 describe('people list', () => {
   beforeEach(() => {
     request.mockReset()
+    toastAdd.mockReset()
+    post.mockReset()
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
     clearNuxtData('people')
   })
@@ -57,10 +67,10 @@ describe('people list', () => {
     serve([ANA, CAIO])
     await mountPage()
 
-    expect(request).toHaveBeenCalledWith('/companies/c1/people', { query: { search: undefined, page: 1, page_size: 20 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/people', { query: { search: undefined, page: 1, page_size: 50 } })
     expect(rows()).toEqual([
-      ['Ana Souza', 'Acme Ltda', formatPhone('+5511999998888'), 'ana@acme.com', 'Bia', '2'],
-      ['Caio', '—', '—', '—', '—', '0']
+      ['', 'Ana Souza', 'Acme Ltda', formatPhone('+5511999998888'), 'ana@acme.com', 'Bia', '2'],
+      ['', 'Caio', '—', '—', '—', '—', '0']
     ])
     expect(document.querySelector('[data-testid="people-table"] tbody a')!.getAttribute('href')).toBe('/people/1')
   })
@@ -72,35 +82,90 @@ describe('people list', () => {
     expect(document.body.textContent).toContain('Nenhuma pessoa encontrada.')
   })
 
-  it('searches after the user stops typing, back on the first page', async () => {
+  it('searches after the user stops typing', async () => {
     serve([ANA], 45)
     const wrapper = await mountPage()
-    wrapper.findComponent(UPagination).vm.$emit('update:page', 3)
-    await flushPromises()
     vi.useFakeTimers()
 
     await wrapper.find('input[aria-label="Buscar pessoas"]').setValue(' ana ')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(request).toHaveBeenLastCalledWith('/companies/c1/people', { query: { search: 'ana', page: 1, page_size: 20 } })
+    expect(request).toHaveBeenLastCalledWith('/companies/c1/people', { query: { search: 'ana', page: 1, page_size: 50 } })
   })
 
-  it('pages through more than 20 people', async () => {
-    serve([ANA], 45)
+  it('loads the next page from the button at the end of the list', async () => {
+    serve([ANA], 2, [CAIO])
     const wrapper = await mountPage()
 
-    wrapper.findComponent(UPagination).vm.$emit('update:page', 2)
+    await wrapper.find('[data-testid="load-more"]').trigger('click')
     await flushPromises()
 
-    expect(request).toHaveBeenLastCalledWith('/companies/c1/people', { query: { search: undefined, page: 2, page_size: 20 } })
+    expect(request).toHaveBeenLastCalledWith('/companies/c1/people', { query: { search: undefined, page: 2, page_size: 50 } })
+    expect(rows().map(r => r[1])).toEqual(['Ana Souza', 'Caio'])
+    expect(wrapper.find('[data-testid="load-more"]').exists()).toBe(false)
   })
 
-  it('hides the pagination on a single page', async () => {
-    serve([ANA])
-    const wrapper = await mountPage()
+  describe('selection', () => {
+    const box = (testid: string, i = 0) => document.querySelectorAll<HTMLElement>(`[data-testid="${testid}"]`)[i]!
+    const bar = () => document.querySelector('[data-testid="selection-bar"]')?.textContent ?? ''
+    async function click(el: HTMLElement) {
+      el.click()
+      await flushPromises()
+    }
 
-    expect(wrapper.findComponent(UPagination).exists()).toBe(false)
+    it('deletes the picked people after a confirmation', async () => {
+      serve([ANA, CAIO])
+      post.mockResolvedValue({ count: 1 })
+      await mountPage()
+
+      await click(box('select-row', 1))
+      expect(bar()).toContain('1 pessoa selecionada')
+      await click(box('selection-delete'))
+      await click(box('selection-delete'))
+
+      expect(post).toHaveBeenCalledWith('/companies/c1/people/bulk-delete', { method: 'POST', body: { selection: { ids: [2] } } })
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: '1 pessoa excluída', color: 'success' }))
+      expect(bar()).toBe('')
+    })
+
+    it('selects everyone who matches, minus the ones left out, and edits them', async () => {
+      serve([ANA, CAIO], 30)
+      post.mockResolvedValue({ count: 29 })
+      const wrapper = await mountPage()
+
+      await click(box('select-all'))
+      await click(box('select-row'))
+      expect(bar()).toContain('29 pessoas selecionadas')
+
+      await click(box('selection-edit'))
+      const panel = wrapper.findComponent(PersonBulkEditPanel)
+      expect(panel.props()).toMatchObject({ open: true, count: 29, selection: { all: true, search: undefined, exclude_ids: [1] } })
+
+      const fetches = request.mock.calls.length
+      panel.vm.$emit('saved')
+      await flushPromises()
+      expect(request.mock.calls.length).toBeGreaterThan(fetches)
+      expect(bar()).toBe('')
+
+      await click(box('select-all'))
+      await click(box('selection-delete'))
+      await click(box('selection-delete'))
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: '29 pessoas excluídas' }))
+    })
+
+    it('tells when the deletion fails', async () => {
+      serve([ANA])
+      post.mockRejectedValue(new Error('boom'))
+      await mountPage()
+
+      await click(box('select-row'))
+      await click(box('selection-delete'))
+      await click(box('selection-delete'))
+
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível excluir as pessoas', color: 'error' }))
+      expect(bar()).toContain('1 pessoa selecionada')
+    })
   })
 
   it('shows the API error', async () => {
