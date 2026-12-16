@@ -68,15 +68,44 @@
       />
 
       <template v-else>
+        <div v-if="pickedCount" class="flex items-center gap-2" data-testid="selection-bar">
+          <span class="text-sm font-medium text-highlighted">
+            {{ pickedCount }} {{ pickedCount === 1 ? 'negócio selecionado' : 'negócios selecionados' }}
+          </span>
+          <UButton label="Limpar seleção" color="neutral" variant="ghost" size="sm" data-testid="selection-clear" @click="clearSelection" />
+          <UTooltip :text="pickedCount > MAX_BULK ? `Selecione no máximo ${MAX_BULK} negócios.` : undefined">
+            <UButton
+              :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir'"
+              icon="i-lucide-trash-2"
+              color="error"
+              :variant="confirmDelete ? 'solid' : 'ghost'"
+              size="sm"
+              :loading="deleting"
+              :disabled="pickedCount > MAX_BULK"
+              data-testid="selection-delete"
+              @click="removePicked"
+            />
+          </UTooltip>
+        </div>
         <UTable
-          :data="data?.results ?? []"
+          :data="deals"
           :columns="columns"
           :loading="status === 'pending'"
           empty="Nenhum negócio encontrado."
           data-testid="deals-table"
+          @scroll.passive="onTableScroll"
         />
-        <div v-if="(data?.count ?? 0) > PAGE_SIZE" class="flex justify-end">
-          <UPagination v-model:page="page" :total="data!.count" :items-per-page="PAGE_SIZE" />
+        <!-- Scrolling the table loads the next page; the button is there for keyboards and tall screens. -->
+        <div v-if="hasMore" class="flex justify-center">
+          <UButton
+            label="Carregar mais"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :loading="loadingMore"
+            data-testid="load-more"
+            @click="loadMore"
+          />
         </div>
       </template>
 
@@ -97,7 +126,7 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { EditPipeline as Pipeline } from '~/components/PipelineEditor.vue'
-import { NuxtLink, UBadge, UButton } from '#components'
+import { NuxtLink, UBadge, UButton, UCheckbox } from '#components'
 
 interface ListDeal {
   id: number
@@ -116,10 +145,12 @@ interface ListDeal {
 defineOptions({ name: 'DealsPage' })
 useHead({ title: 'Negócios | CRM' })
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 50
+const MAX_BULK = 1000 // the bulk API's limit
 const STATUS_COLORS = { open: 'neutral', won: 'success', lost: 'error' } as const
 
 const api = useApi()
+const toast = useToast()
 const { company } = useCompany()
 
 const { data: pipelines } = await useAsyncData(
@@ -136,10 +167,7 @@ const { data: pipelines } = await useAsyncData(
 const pipelinePick = useCookie<number | 'all'>('crm_deal_list_pipeline', { default: () => 'all' })
 const pipelineChoice = computed({
   get: () => pipelines.value.some(p => p.id === pipelinePick.value) ? pipelinePick.value : 'all',
-  set: (value) => {
-    pipelinePick.value = value
-    page.value = 1
-  }
+  set: (value) => { pipelinePick.value = value }
 })
 const pipelineItems = computed(() => [
   { value: 'all' as const, label: 'Todos os funis' },
@@ -153,7 +181,6 @@ const dealFilters = await useDealFilters('list')
 const activeFilter = computed(() => dealFilters.find(filterKey.value) ?? dealFilters.find(DEFAULT_FILTER)!)
 // A string, so a reload of the filters that changes nothing doesn't refetch the list.
 const conditions = computed(() => JSON.stringify(activeFilter.value.conditions))
-watch(conditions, () => { page.value = 1 })
 const filterModal = reactive<{ open: boolean, filter: SavedFilter | null }>({ open: false, filter: null })
 const allStages = computed(() => pipelines.value.flatMap(p => p.stages.map(s => ({ value: s.id, label: `${p.name} · ${s.name}` }))))
 
@@ -176,35 +203,128 @@ const DEFAULT_SORT = '-created_at'
 const sort = useCookie<string>('crm_deal_list_sort', { default: () => DEFAULT_SORT })
 const search = ref('')
 const term = ref('') // the search, debounced
-const page = ref(1)
 
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(search, (value) => {
   clearTimeout(timer)
   timer = setTimeout(() => {
     term.value = value.trim()
-    page.value = 1
   }, 300)
 })
 onBeforeUnmount(() => clearTimeout(timer))
 
-const { data, status, error } = await useAsyncData(
+const pipelineId = computed(() => pipelineChoice.value === 'all' ? undefined : pipelineChoice.value)
+
+function fetchPage(page: number) {
+  return api.request<Page<ListDeal>>(`/companies/${company.value!.id}/deals`, {
+    query: {
+      search: term.value || undefined,
+      pipeline_id: pipelineId.value,
+      conditions: conditions.value,
+      ordering: sort.value,
+      page,
+      page_size: PAGE_SIZE
+    }
+  })
+}
+
+// The first page; scrolling appends the next ones to `deals`.
+const { data, status, error, refresh } = await useAsyncData(
   'deal-list',
-  async () => {
-    if (!company.value) return null
-    return api.request<Page<ListDeal>>(`/companies/${company.value.id}/deals`, {
-      query: {
-        search: term.value || undefined,
-        pipeline_id: pipelineChoice.value === 'all' ? undefined : pipelineChoice.value,
-        conditions: conditions.value,
-        ordering: sort.value,
-        page: page.value,
-        page_size: PAGE_SIZE
-      }
-    })
-  },
-  { watch: [company, pipelineChoice, conditions, term, sort, page] }
+  async () => company.value ? fetchPage(1) : null,
+  { watch: [company, pipelineChoice, conditions, term, sort] }
 )
+const deals = ref<ListDeal[]>(data.value?.results ?? [])
+const total = computed(() => data.value?.count ?? 0)
+const hasMore = computed(() => deals.value.length < total.value)
+const loadingMore = ref(false)
+let pagesLoaded = 1
+
+watch(data, (first) => {
+  deals.value = first?.results ?? []
+  pagesLoaded = 1
+  clearSelection()
+})
+
+async function loadMore() {
+  if (loadingMore.value || !hasMore.value) return
+  loadingMore.value = true
+  const first = data.value
+  try {
+    const next = await fetchPage(pagesLoaded + 1)
+    if (data.value !== first) return // the list was reloaded meanwhile
+    deals.value.push(...next.results)
+    pagesLoaded++
+  } catch (err) {
+    toast.add({ title: 'Não foi possível carregar mais negócios', description: apiErrorMessage(err), color: 'error' })
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+// The table scrolls inside the panel, not the page.
+function onTableScroll(event: Event) {
+  const el = event.target as HTMLElement
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) loadMore()
+}
+
+// Rows picked one by one, or, once "all" is on, the ones left out of every deal that matches.
+const picked = ref(new Set<number>())
+const allPicked = ref(false)
+const isPicked = (id: number) => allPicked.value !== picked.value.has(id)
+const pickedCount = computed(() => allPicked.value ? total.value - picked.value.size : picked.value.size)
+const confirmDelete = ref(false)
+const deleting = ref(false)
+watch(pickedCount, () => { confirmDelete.value = false })
+
+function clearSelection() {
+  allPicked.value = false
+  picked.value = new Set()
+}
+
+function togglePicked(id: number) {
+  const next = new Set(picked.value)
+  if (!next.delete(id)) next.add(id)
+  picked.value = next
+}
+
+function toggleAll() {
+  if (pickedCount.value) return clearSelection()
+  allPicked.value = true
+  picked.value = new Set()
+}
+
+function selection() {
+  if (!allPicked.value) return { ids: [...picked.value] }
+  return {
+    all: true,
+    pipeline_id: pipelineId.value,
+    conditions: activeFilter.value.conditions,
+    search: term.value || undefined,
+    exclude_ids: [...picked.value]
+  }
+}
+
+async function removePicked() {
+  if (!confirmDelete.value) {
+    confirmDelete.value = true
+    return
+  }
+  deleting.value = true
+  try {
+    const { count } = await api.request<{ count: number }>(`/companies/${company.value!.id}/deals/bulk-delete`, {
+      method: 'POST',
+      body: { selection: selection() }
+    })
+    toast.add({ title: count === 1 ? '1 negócio excluído' : `${count} negócios excluídos`, color: 'success' })
+    await refresh()
+  } catch (err) {
+    toast.add({ title: 'Não foi possível excluir os negócios', description: apiErrorMessage(err), color: 'error' })
+  } finally {
+    deleting.value = false
+    confirmDelete.value = false
+  }
+}
 
 // A header that sorts by its field: a first click ascending, the next ones flip it.
 function sortable(field: string, label: string): TableColumn<ListDeal>['header'] {
@@ -221,13 +341,27 @@ function sortable(field: string, label: string): TableColumn<ListDeal>['header']
       'data-testid': `sort-${field}`,
       onClick: () => {
         sort.value = sort.value === field ? `-${field}` : field
-        page.value = 1
       }
     })
   }
 }
 
 const columns: TableColumn<ListDeal>[] = [
+  {
+    id: 'select',
+    header: () => h(UCheckbox, {
+      'modelValue': !pickedCount.value ? false : pickedCount.value === total.value ? true : 'indeterminate',
+      'aria-label': 'Selecionar todos',
+      'data-testid': 'select-all',
+      'onUpdate:modelValue': toggleAll
+    }),
+    cell: ({ row }) => h(UCheckbox, {
+      'modelValue': isPicked(row.original.id),
+      'aria-label': `Selecionar ${row.original.name}`,
+      'data-testid': 'select-row',
+      'onUpdate:modelValue': () => togglePicked(row.original.id)
+    })
+  },
   {
     accessorKey: 'name',
     header: sortable('name', 'Título'),
