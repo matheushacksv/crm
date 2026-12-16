@@ -40,6 +40,7 @@ class DealController(BaseController):
             "updated_at": "updated_at",
             "stage_changed_at": "stage_changed_at",
             "closed_at": "closed_at",
+            "next_activity_at": "next_activity_at",
         },
         default_ordering="-created_at",
     )
