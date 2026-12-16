@@ -74,17 +74,29 @@
           </span>
           <UButton label="Limpar seleção" color="neutral" variant="ghost" size="sm" data-testid="selection-clear" @click="clearSelection" />
           <UTooltip :text="pickedCount > MAX_BULK ? `Selecione no máximo ${MAX_BULK} negócios.` : undefined">
-            <UButton
-              :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir'"
-              icon="i-lucide-trash-2"
-              color="error"
-              :variant="confirmDelete ? 'solid' : 'ghost'"
-              size="sm"
-              :loading="deleting"
-              :disabled="pickedCount > MAX_BULK"
-              data-testid="selection-delete"
-              @click="removePicked"
-            />
+            <div class="flex gap-2">
+              <UButton
+                label="Editar"
+                icon="i-lucide-pencil"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                :disabled="pickedCount > MAX_BULK"
+                data-testid="selection-edit"
+                @click="bulkOpen = true"
+              />
+              <UButton
+                :label="confirmDelete ? 'Confirmar exclusão' : 'Excluir'"
+                icon="i-lucide-trash-2"
+                color="error"
+                :variant="confirmDelete ? 'solid' : 'ghost'"
+                size="sm"
+                :loading="deleting"
+                :disabled="pickedCount > MAX_BULK"
+                data-testid="selection-delete"
+                @click="removePicked"
+              />
+            </div>
           </UTooltip>
         </div>
         <UTable
@@ -108,6 +120,15 @@
           />
         </div>
       </template>
+
+      <DealBulkEditPanel
+        v-if="company"
+        v-model:open="bulkOpen"
+        :count="pickedCount"
+        :selection="selection"
+        :pipelines="pipelines"
+        @saved="refresh"
+      />
 
       <DealFilterModal
         v-if="company"
@@ -273,6 +294,7 @@ const picked = ref(new Set<number>())
 const allPicked = ref(false)
 const isPicked = (id: number) => allPicked.value !== picked.value.has(id)
 const pickedCount = computed(() => allPicked.value ? total.value - picked.value.size : picked.value.size)
+const bulkOpen = ref(false)
 const confirmDelete = ref(false)
 const deleting = ref(false)
 watch(pickedCount, () => { confirmDelete.value = false })
@@ -294,16 +316,15 @@ function toggleAll() {
   picked.value = new Set()
 }
 
-function selection() {
-  if (!allPicked.value) return { ids: [...picked.value] }
-  return {
-    all: true,
-    pipeline_id: pipelineId.value,
-    conditions: activeFilter.value.conditions,
-    search: term.value || undefined,
-    exclude_ids: [...picked.value]
-  }
-}
+const selection = computed(() => allPicked.value
+  ? {
+      all: true,
+      pipeline_id: pipelineId.value,
+      conditions: activeFilter.value.conditions,
+      search: term.value || undefined,
+      exclude_ids: [...picked.value]
+    }
+  : { ids: [...picked.value] })
 
 async function removePicked() {
   if (!confirmDelete.value) {
@@ -314,7 +335,7 @@ async function removePicked() {
   try {
     const { count } = await api.request<{ count: number }>(`/companies/${company.value!.id}/deals/bulk-delete`, {
       method: 'POST',
-      body: { selection: selection() }
+      body: { selection: selection.value }
     })
     toast.add({ title: count === 1 ? '1 negócio excluído' : `${count} negócios excluídos`, color: 'success' })
     await refresh()
