@@ -14,8 +14,9 @@
           <USelect
             v-model="pipelineChoice"
             :items="pipelineItems"
+            :ui="PICKER_UI"
             size="sm"
-            class="w-56"
+            class="max-w-72"
             aria-label="Funil"
             data-testid="list-pipeline"
           />

@@ -96,6 +96,7 @@ describe('deal list', () => {
     expect(lastQuery()).toMatchObject({ pipeline_id: 1, page: 1 })
     expect(rows()[0]![4]).toBe('Proposta')
     expect(useCookie('crm_deal_list_pipeline').value).toBe(1)
+    expect(picker(wrapper).props('ui')).toEqual(PICKER_UI)
   })
 
   it('falls back to every pipeline for an unknown remembered one', async () => {
