@@ -75,6 +75,9 @@
           </template>
         </template>
       </UDashboardNavbar>
+      <UDashboardToolbar v-if="!editing">
+        <DealViewToggle />
+      </UDashboardToolbar>
     </template>
 
     <template #body>
