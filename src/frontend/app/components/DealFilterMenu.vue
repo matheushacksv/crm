@@ -6,12 +6,13 @@
         <UButton
           icon="i-lucide-filter"
           trailing-icon="i-lucide-chevron-down"
-          label="Filtro"
+          :label="active.key === DEFAULT_FILTER ? 'Filtro' : active.label"
           :aria-label="`Filtro: ${active.label}`"
           color="neutral"
           variant="outline"
           size="sm"
           class="max-w-72"
+          :class="active.key !== DEFAULT_FILTER && PICKER_ACTIVE"
           :ui="{ label: 'truncate' }"
           data-testid="filter-menu"
         />
@@ -89,7 +90,7 @@
         />
       </UTooltip>
     </UFieldGroup>
-    <UTooltip v-if="modelValue !== DEFAULT_FILTER" text="Limpar filtro">
+    <UTooltip v-if="active.key !== DEFAULT_FILTER" text="Limpar filtro">
       <UButton
         icon="i-lucide-x"
         color="neutral"
