@@ -252,6 +252,7 @@
         :filter="filterModal.filter"
         :members="dealFilters.members.value"
         :stages="allStages"
+        scope="funnel"
         @saved="onFilterSaved"
         @deleted="onFilterDeleted"
       />
@@ -325,7 +326,7 @@ async function showPipeline(id: number | null) {
 
 // The filter sticks across visits; an unknown key (another company's user, a deleted filter) falls back to the open deals.
 const filterKey = useCookie<string>('crm_deal_filter', { default: () => DEFAULT_FILTER })
-const dealFilters = await useDealFilters()
+const dealFilters = await useDealFilters('funnel')
 const activeFilter = computed(() => dealFilters.find(filterKey.value) ?? dealFilters.find(DEFAULT_FILTER)!)
 const filterModal = reactive<{ open: boolean, filter: SavedFilter | null }>({ open: false, filter: null })
 // Stage conditions may be used on any pipeline: every stage, named with its pipeline.
