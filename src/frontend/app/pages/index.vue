@@ -78,10 +78,12 @@
             :ui="PICKER_UI"
             icon="i-lucide-arrow-up-down"
             size="sm"
+            class="max-w-72"
+            :class="sort !== DEFAULT_SORT && PICKER_ACTIVE"
             aria-label="Ordenar negócios"
             data-testid="deal-sort"
           >
-            Ordem
+            <span class="truncate">{{ sort === DEFAULT_SORT ? 'Ordem' : SORT_ITEMS.find(s => s.value === sort)?.label ?? 'Ordem' }}</span>
           </USelect>
           <UTooltip v-if="sort !== DEFAULT_SORT" text="Limpar ordem">
             <UButton

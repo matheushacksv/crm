@@ -360,10 +360,14 @@ describe('funnel page', () => {
     expect(select.props('modelValue')).toBe('-created_at')
     expect(select.props('ui')).toEqual(PICKER_UI)
     expect(select.text()).toBe('Ordem')
+    expect(wrapper.find('[data-testid="deal-sort"]').classes()).not.toContain('bg-primary/10')
     expect(wrapper.findComponent(USelect).props('ui')).toEqual(PICKER_UI) // the pipeline picker
 
     select.vm.$emit('update:modelValue', '-value')
     await flushPromises()
+
+    expect(select.text()).toBe('Valor: maior primeiro') // shown, in light green, without opening it
+    expect(wrapper.find('[data-testid="deal-sort"]').classes()).toContain('bg-primary/10')
 
     expect(useCookie('crm_deal_sort').value).toBe('-value')
     expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, conditions: OPEN, ordering: '-value', page_size: 100 } })
@@ -379,6 +383,7 @@ describe('funnel page', () => {
 
     expect(useCookie('crm_deal_sort').value).toBe('-created_at')
     expect(wrapper.find('[data-testid="sort-clear"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="deal-sort"]').text()).toBe('Ordem')
   })
 
   it('switches the board to the picked pipeline and remembers it', async () => {
@@ -504,6 +509,7 @@ describe('funnel page', () => {
       mockApi()
       const wrapper = await mountBoard()
       expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Filtro')
+      expect(wrapper.find('[data-testid="filter-menu"]').classes()).not.toContain('bg-primary/10')
       expect(wrapper.find('[data-testid="filter-menu"]').attributes('aria-label')).toBe('Filtro: Todos os negócios abertos')
 
       await openFilters(wrapper)
@@ -533,10 +539,14 @@ describe('funnel page', () => {
       })
       expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, conditions: boardQuery().conditions } })
       expect(wrapper.find('[data-testid="filter-menu"]').attributes('aria-label')).toBe('Filtro: Ana')
+      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Ana') // shown, in light green, without opening it
+      expect(wrapper.find('[data-testid="filter-menu"]').classes()).toContain('bg-primary/10')
 
       await wrapper.find('[data-testid="filter-clear"]').trigger('click')
       await flushPromises()
       expect(useCookie('crm_deal_filter').value).toBe('open')
+      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Filtro')
+      expect(wrapper.find('[data-testid="filter-menu"]').classes()).not.toContain('bg-primary/10')
       expect(wrapper.find('[data-testid="filter-clear"]').exists()).toBe(false)
     })
 
@@ -572,6 +582,8 @@ describe('funnel page', () => {
 
       expect(boardQuery().conditions).toBe(OPEN)
       expect(wrapper.find('[data-testid="filter-menu"]').attributes('aria-label')).toBe('Filtro: Todos os negócios abertos')
+      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Filtro')
+      expect(wrapper.find('[data-testid="filter-clear"]').exists()).toBe(false)
     })
 
     it('stars filters into the Favoritos tab', async () => {
