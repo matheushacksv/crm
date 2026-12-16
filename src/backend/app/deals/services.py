@@ -45,6 +45,8 @@ DEAL_FIELDS = frozenset(
     }
 )
 
+MAX_BULK = 1000
+
 # Seeded into every new company, in display order.
 DEFAULT_LOST_REASONS = (
     "Preço",
@@ -370,3 +372,59 @@ def create_default_lost_reasons(company: Company) -> list[LostReason]:
         LostReason.objects.create(company=company, name=name, position=position)
         for position, name in enumerate(DEFAULT_LOST_REASONS)
     ]
+
+
+def select_deals(
+    actor: Membership,
+    *,
+    ids: Iterable[int] | None = None,
+    pipeline_id: int | None = None,
+    conditions: Mapping[str, Any] | None = None,
+    exclude_ids: Iterable[int] = (),
+) -> QuerySet[Deal]:
+    """The deals a bulk action targets: explicit `ids` (all must be live deals of the
+    company, else NotFound) or everything matching the list filters minus `exclude_ids`."""
+    if ids is not None:
+        wanted = set(ids)
+        qs = list_deals(actor).filter(pk__in=wanted)
+        if wanted - set(qs.values_list("pk", flat=True)):
+            raise NotFound("Deal not found.")
+        return qs
+    filters = Q(pipeline_id=pipeline_id) if pipeline_id is not None else None
+    return list_deals(actor, filters=filters, conditions=conditions).exclude(pk__in=exclude_ids)
+
+
+def _bulk_pks(deals: QuerySet[Deal]) -> list[int]:
+    pks = list(dict.fromkeys(deals.order_by("pk").values_list("pk", flat=True)[: MAX_BULK + 1]))
+    if len(pks) > MAX_BULK:
+        raise InvalidData(f"Too many deals at once (max {MAX_BULK}).")
+    return pks
+
+
+def _tag_ids(actor: Membership, deal_id: int, change: Mapping[str, Any]) -> list[int]:
+    ids = set(change["ids"])
+    current = {t.pk for t in get_deal(actor, deal_id).tags.all()}
+    return sorted({"add": current | ids, "remove": current - ids, "replace": ids}[change["mode"]])
+
+
+# shortcut: one update_deal per deal (N queries each); batch it if bulk edits get slow.
+@transaction.atomic
+def bulk_update_deals(
+    *, actor: Membership, deals: QuerySet[Deal], changes: Mapping[str, Any]
+) -> int:
+    """All or nothing: the first deal that fails undoes the rest."""
+    pks = _bulk_pks(deals)
+    fields = {k: v for k, v in changes.items() if k != "tags"}
+    for pk in pks:
+        tags = changes.get("tags")
+        extra = {"tag_ids": _tag_ids(actor, pk, tags)} if tags is not None else {}
+        update_deal(actor=actor, deal_id=pk, **fields, **extra)
+    return len(pks)
+
+
+@transaction.atomic
+def bulk_delete_deals(*, actor: Membership, deals: QuerySet[Deal]) -> int:
+    pks = _bulk_pks(deals)
+    for pk in pks:
+        delete_deal(actor=actor, deal_id=pk)
+    return len(pks)

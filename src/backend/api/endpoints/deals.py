@@ -8,18 +8,35 @@ from ninja_extra.schemas import PaginatedResponseSchema
 from pydantic import Json
 
 from api.endpoints.base import BaseController
-from api.listing import listing
+from api.listing import apply_search, listing
 from app.companies import services as companies
 from app.deals import services
 from app.deals.schemas import (
+    DealBulkDeleteIn,
+    DealBulkOut,
+    DealBulkUpdateIn,
     DealConditions,
     DealFilter,
     DealIn,
     DealOut,
     DealPatch,
+    DealSelection,
     StageEntryOut,
     StageSummaryOut,
 )
+
+DEAL_SEARCH_FIELDS = ["name", "person__name", "corporation__name"]
+
+
+def _selected(actor, selection: DealSelection):
+    deals = services.select_deals(
+        actor,
+        ids=selection.ids,
+        pipeline_id=selection.pipeline_id,
+        conditions=selection.conditions.model_dump() if selection.conditions else None,
+        exclude_ids=selection.exclude_ids,
+    )
+    return apply_search(deals, DEAL_SEARCH_FIELDS, selection.search)
 
 
 @api_controller("/companies", tags=["deals"], permissions=[IsAuthenticated])
@@ -32,7 +49,7 @@ class DealController(BaseController):
         url_name="deal-list",
     )
     @listing(
-        search_fields=["name", "person__name", "corporation__name"],
+        search_fields=DEAL_SEARCH_FIELDS,
         ordering_fields={
             "name": Lower("name"),
             "value": "value",
@@ -74,6 +91,23 @@ class DealController(BaseController):
             filters=filters.get_filter_expression(),
             conditions=conditions.model_dump() if conditions else None,
         )
+
+    @route.post(
+        "/{company_id}/deals/bulk-update", response=DealBulkOut, url_name="deal-bulk-update"
+    )
+    def bulk_update_deals(self, company_id: UUID, payload: DealBulkUpdateIn):
+        actor = companies.get_membership(self.current_user, company_id)
+        changes = payload.changes.dict(exclude_unset=True)
+        deals = _selected(actor, payload.selection)
+        return {"count": services.bulk_update_deals(actor=actor, deals=deals, changes=changes)}
+
+    @route.post(
+        "/{company_id}/deals/bulk-delete", response=DealBulkOut, url_name="deal-bulk-delete"
+    )
+    def bulk_delete_deals(self, company_id: UUID, payload: DealBulkDeleteIn):
+        actor = companies.get_membership(self.current_user, company_id)
+        deals = _selected(actor, payload.selection)
+        return {"count": services.bulk_delete_deals(actor=actor, deals=deals)}
 
     @route.post("/{company_id}/deals", response={201: DealOut}, url_name="deal-create")
     def create_deal(self, company_id: UUID, payload: DealIn):

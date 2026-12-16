@@ -82,6 +82,13 @@ class StableOrdering(Ordering):
         return expression.asc(nulls_last=True)
 
 
+def apply_search(queryset: QuerySet[Any], search_fields: list[str], term: str | None) -> Any:
+    """The same filtering `@listing` applies for `?search=`, for endpoints that select rows."""
+    return Searching(search_fields=search_fields).searching_queryset(
+        queryset, Searching.Input(search=term)
+    )
+
+
 def listing(
     *,
     search_fields: list[str],
