@@ -359,6 +359,7 @@ describe('funnel page', () => {
     const select = wrapper.findAllComponents(USelect).find(s => s.vm.$attrs['data-testid'] === 'deal-sort')!
     expect(select.props('modelValue')).toBe('-created_at')
     expect(select.props('ui')).toEqual(PICKER_UI)
+    expect(select.text()).toBe('Ordem')
     expect(wrapper.findComponent(USelect).props('ui')).toEqual(PICKER_UI) // the pipeline picker
 
     select.vm.$emit('update:modelValue', '-value')
@@ -502,7 +503,8 @@ describe('funnel page', () => {
     it('shows the open deals by default, with the built-in filters under Outros', async () => {
       mockApi()
       const wrapper = await mountBoard()
-      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Todos os negócios abertos')
+      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Filtro')
+      expect(wrapper.find('[data-testid="filter-menu"]').attributes('aria-label')).toBe('Filtro: Todos os negócios abertos')
 
       await openFilters(wrapper)
       expect(options().map(o => o.textContent?.trim())).toEqual([
@@ -529,7 +531,7 @@ describe('funnel page', () => {
         any: []
       })
       expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, conditions: boardQuery().conditions } })
-      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Ana')
+      expect(wrapper.find('[data-testid="filter-menu"]').attributes('aria-label')).toBe('Filtro: Ana')
 
       await wrapper.find('[data-testid="filter-clear"]').trigger('click')
       await flushPromises()
@@ -568,7 +570,7 @@ describe('funnel page', () => {
       const wrapper = await mountBoard()
 
       expect(boardQuery().conditions).toBe(OPEN)
-      expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Todos os negócios abertos')
+      expect(wrapper.find('[data-testid="filter-menu"]').attributes('aria-label')).toBe('Filtro: Todos os negócios abertos')
     })
 
     it('stars filters into the Favoritos tab', async () => {

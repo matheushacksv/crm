@@ -80,7 +80,9 @@
             size="sm"
             aria-label="Ordenar negócios"
             data-testid="deal-sort"
-          />
+          >
+            Ordem
+          </USelect>
           <UTooltip v-if="sort !== DEFAULT_SORT" text="Limpar ordem">
             <UButton
               icon="i-lucide-x"

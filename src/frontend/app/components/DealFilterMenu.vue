@@ -5,7 +5,8 @@
       <UButton
         icon="i-lucide-filter"
         trailing-icon="i-lucide-chevron-down"
-        :label="active.label"
+        label="Filtro"
+        :aria-label="`Filtro: ${active.label}`"
         color="neutral"
         variant="outline"
         size="sm"
