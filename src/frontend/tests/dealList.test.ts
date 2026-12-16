@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UApp from '@nuxt/ui/components/App.vue'
 import USelect from '@nuxt/ui/components/Select.vue'
 import { defineComponent, h } from 'vue'
+import DealBulkEditPanel from '~/components/DealBulkEditPanel.vue'
 import DealsPage from '~/pages/deals/index.vue'
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
@@ -360,6 +361,28 @@ describe('deal list', () => {
       expect(bar()).toBe('')
     })
 
+    it('edits the picked deals in the side panel and reloads after saving', async () => {
+      deals.count = 30
+      const wrapper = await mountPage()
+      await click(box('select-all'))
+      await click(box('select-row'))
+
+      await click(box('selection-edit'))
+      const panel = wrapper.findComponent(DealBulkEditPanel)
+      expect(panel.props()).toMatchObject({
+        open: true,
+        count: 29,
+        selection: { all: true, conditions: JSON.parse(OPEN), exclude_ids: [7] },
+        pipelines: PIPELINES
+      })
+
+      const fetches = request.mock.calls.length
+      panel.vm.$emit('saved')
+      await flushPromises()
+      expect(request.mock.calls.length).toBeGreaterThan(fetches)
+      expect(bar()).toBe('')
+    })
+
     it('does not delete more than the API allows', async () => {
       deals.count = 1001
       await mountPage()
@@ -367,6 +390,7 @@ describe('deal list', () => {
       await click(box('select-all'))
 
       expect(box('selection-delete').hasAttribute('disabled')).toBe(true)
+      expect(box('selection-edit').hasAttribute('disabled')).toBe(true)
     })
 
     it('tells when the deletion fails and keeps the selection', async () => {
