@@ -12,8 +12,9 @@
             :items="pipelines"
             value-key="id"
             label-key="name"
+            :ui="PICKER_UI"
             size="sm"
-            class="w-56"
+            class="max-w-72"
             aria-label="Funil"
             data-testid="pipeline-picker"
             @update:model-value="pipelineId = $event"
@@ -43,15 +44,6 @@
             @create="openFilterModal(null)"
             @edit="openFilterModal"
           />
-          <USelect
-            v-model="sort"
-            :items="SORT_ITEMS"
-            icon="i-lucide-arrow-up-down"
-            size="sm"
-            class="w-52"
-            aria-label="Ordenar negócios"
-            data-testid="deal-sort"
-          />
           <template v-if="canCustomize">
             <UTooltip v-if="pipeline" text="Editar funil">
               <UButton
@@ -76,7 +68,33 @@
         </template>
       </UDashboardNavbar>
       <UDashboardToolbar v-if="!editing">
-        <DealViewToggle />
+        <template #left>
+          <DealViewToggle />
+        </template>
+        <template v-if="company" #right>
+          <USelect
+            v-model="sort"
+            :items="SORT_ITEMS"
+            :ui="PICKER_UI"
+            icon="i-lucide-arrow-up-down"
+            size="sm"
+            aria-label="Ordenar negócios"
+            data-testid="deal-sort"
+          >
+            Ordem
+          </USelect>
+          <UTooltip v-if="sort !== DEFAULT_SORT" text="Limpar ordem">
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              aria-label="Limpar ordem"
+              data-testid="sort-clear"
+              @click="sort = DEFAULT_SORT"
+            />
+          </UTooltip>
+        </template>
       </UDashboardToolbar>
     </template>
 
@@ -343,7 +361,8 @@ const SORT_ITEMS = [
   { value: '-updated_at', label: 'Atualização: mais recentes' },
   { value: 'updated_at', label: 'Atualização: parados há mais tempo' }
 ]
-const sort = useCookie<string>('crm_deal_sort', { default: () => '-created_at' })
+const DEFAULT_SORT = '-created_at'
+const sort = useCookie<string>('crm_deal_sort', { default: () => DEFAULT_SORT })
 
 // shortcut: loads the 100 first matching deals in the chosen order; columns need paging past that.
 // The summary counts every deal, so the column header stays right.
