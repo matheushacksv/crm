@@ -368,6 +368,18 @@ describe('funnel page', () => {
     expect(request).toHaveBeenCalledWith('/companies/c1/deals', { query: { pipeline_id: 7, conditions: OPEN, ordering: '-value', page_size: 100 } })
   })
 
+  it('clears the order back to the default with the X', async () => {
+    useCookie('crm_deal_sort').value = '-value'
+    mockApi()
+    const wrapper = await mountBoard()
+
+    await wrapper.find('[data-testid="sort-clear"]').trigger('click')
+    await flushPromises()
+
+    expect(useCookie('crm_deal_sort').value).toBe('-created_at')
+    expect(wrapper.find('[data-testid="sort-clear"]').exists()).toBe(false)
+  })
+
   it('switches the board to the picked pipeline and remembers it', async () => {
     mockApi()
     const wrapper = await mountBoard()
@@ -518,6 +530,11 @@ describe('funnel page', () => {
       })
       expect(request).toHaveBeenCalledWith('/companies/c1/deals/summary', { query: { pipeline_id: 7, conditions: boardQuery().conditions } })
       expect(wrapper.find('[data-testid="filter-menu"]').text()).toBe('Ana')
+
+      await wrapper.find('[data-testid="filter-clear"]').trigger('click')
+      await flushPromises()
+      expect(useCookie('crm_deal_filter').value).toBe('open')
+      expect(wrapper.find('[data-testid="filter-clear"]').exists()).toBe(false)
     })
 
     it('applies a saved filter as it was saved', async () => {

@@ -81,6 +81,17 @@
             aria-label="Ordenar negócios"
             data-testid="deal-sort"
           />
+          <UTooltip v-if="sort !== DEFAULT_SORT" text="Limpar ordem">
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              aria-label="Limpar ordem"
+              data-testid="sort-clear"
+              @click="sort = DEFAULT_SORT"
+            />
+          </UTooltip>
         </template>
       </UDashboardToolbar>
     </template>
@@ -348,7 +359,8 @@ const SORT_ITEMS = [
   { value: '-updated_at', label: 'Atualização: mais recentes' },
   { value: 'updated_at', label: 'Atualização: parados há mais tempo' }
 ]
-const sort = useCookie<string>('crm_deal_sort', { default: () => '-created_at' })
+const DEFAULT_SORT = '-created_at'
+const sort = useCookie<string>('crm_deal_sort', { default: () => DEFAULT_SORT })
 
 // shortcut: loads the 100 first matching deals in the chosen order; columns need paging past that.
 // The summary counts every deal, so the column header stays right.
