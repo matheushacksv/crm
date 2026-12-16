@@ -3,7 +3,7 @@ import pytest
 from app.common.exceptions import InvalidData, NotAllowed, NotFound
 from app.companies.models import Company, Role
 from app.filters import services
-from app.filters.models import FilterFavorite, SavedFilter, Visibility
+from app.filters.models import FilterFavorite, FilterScope, SavedFilter, Visibility
 
 pytestmark = pytest.mark.django_db
 
@@ -43,6 +43,20 @@ def test_invalid_conditions_are_rejected(team, bad):
     f = make(team["owner"])
     with pytest.raises(InvalidData):
         services.update_filter(actor=team["owner"], filter_id=f.pk, conditions=bad)
+
+
+def test_scope_default_filter_and_fixed(team):
+    actor = team["owner"]
+    funnel = make(actor, "A")
+    assert funnel.scope == FilterScope.FUNNEL
+    listed = services.create_filter(actor=actor, name="B", scope=FilterScope.LIST, conditions=GOOD)
+    assert listed.scope == FilterScope.LIST
+    assert services.list_filters(actor, scope=FilterScope.LIST).get() == listed
+    assert services.list_filters(actor, scope=FilterScope.FUNNEL).get() == funnel
+    assert services.list_filters(actor).count() == 2
+    assert services.get_filter(actor, listed.pk) == listed
+    with pytest.raises(InvalidData):
+        services.update_filter(actor=actor, filter_id=listed.pk, scope=FilterScope.FUNNEL)
 
 
 def test_update_unknown_field(team):

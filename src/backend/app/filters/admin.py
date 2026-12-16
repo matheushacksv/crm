@@ -7,9 +7,9 @@ from app.filters.models import SavedFilter
 
 @admin.register(SavedFilter)
 class SavedFilterAdmin(SoftDeleteAdmin):
-    list_display = ("name", "company", "visibility", "owner", "created_at", "deleted_at")
+    list_display = ("name", "company", "visibility", "scope", "owner", "created_at", "deleted_at")
     search_fields = ("name", "company__name", "owner__email")
-    list_filter = ("visibility", "company", DeletedFilter)
+    list_filter = ("visibility", "scope", "company", DeletedFilter)
     list_select_related = ("company", "owner")
     # Conditions are validated by the service on create/update; not editable as raw JSON.
     readonly_fields = ("conditions", "created_at", "updated_at", "deleted_at")

@@ -10,6 +10,7 @@ SHAPE = {
     "id",
     "name",
     "visibility",
+    "scope",
     "conditions",
     "owner_id",
     "owner_name",
@@ -87,15 +88,34 @@ def test_create(as_, company, team):
     assert set(body) == SHAPE
     assert body["name"] == "Mine"
     assert body["visibility"] == "private"
+    assert body["scope"] == "funnel"
     assert body["owner_id"] == team["member"].user_id
     assert body["conditions"]["all"][0]["field"] == "name"
     assert body["conditions"]["any"] == []
+
+
+def test_create_list_scope_and_filter_by_scope(as_, company, saved):
+    client = as_("owner")
+    response = client.post(
+        list_url(company), {"name": "L", "scope": "list", "conditions": GOOD}, content_type=JSON
+    )
+    assert response.status_code == 201
+    assert response.json()["scope"] == "list"
+
+    def names(params):
+        return [r["name"] for r in client.get(list_url(company), params).json()["results"]]
+
+    assert names({"scope": "list"}) == ["L"]
+    assert names({"scope": "funnel"}) == ["Hot"]
+    assert names({}) == ["Hot", "L"]
+    assert client.get(list_url(company), {"scope": "nope"}).status_code == 422
 
 
 @pytest.mark.parametrize(
     "payload",
     [
         {"conditions": GOOD},
+        {"name": "x", "conditions": GOOD, "scope": "nope"},
         {"name": " ", "conditions": GOOD},
         {"name": "x" * 101, "conditions": GOOD},
         {"name": "x"},
@@ -146,6 +166,12 @@ def test_patch(as_, company, saved):
 def test_patch_422(as_, company, saved, payload):
     response = as_("owner").patch(detail_url(company, saved), payload, content_type=JSON)
     assert response.status_code == 422
+
+
+def test_patch_ignores_scope(as_, company, saved):
+    response = as_("owner").patch(detail_url(company, saved), {"scope": "list"}, content_type=JSON)
+    assert response.status_code == 200
+    assert response.json()["scope"] == "funnel"
 
 
 def test_member_cannot_change_others_filter(as_, company, saved):

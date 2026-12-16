@@ -13,15 +13,16 @@ from django.db.models import Q, QuerySet
 from app.common.exceptions import InvalidData, NotAllowed, NotFound
 from app.companies.models import Membership
 from app.deals.conditions import conditions_q
-from app.filters.models import FilterFavorite, SavedFilter, Visibility
+from app.filters.models import FilterFavorite, FilterScope, SavedFilter, Visibility
 
 FILTER_FIELDS = frozenset({"name", "visibility", "conditions"})
 MAX_FAVORITES = 100
 
 
-def list_filters(actor: Membership) -> QuerySet[SavedFilter]:
+def list_filters(actor: Membership, *, scope: str | None = None) -> QuerySet[SavedFilter]:
     visible = Q(visibility=Visibility.COMPANY) | Q(owner_id=actor.user_id)
-    return SavedFilter.objects.for_tenant(actor).filter(visible).select_related("owner")
+    qs = SavedFilter.objects.for_tenant(actor).filter(visible).select_related("owner")
+    return qs.filter(scope=scope) if scope else qs
 
 
 def get_filter(actor: Membership, filter_id: int) -> SavedFilter:
@@ -48,6 +49,7 @@ def create_filter(
     actor: Membership,
     name: str,
     visibility: str = Visibility.PRIVATE,
+    scope: str = FilterScope.FUNNEL,
     conditions: Mapping[str, Any],
 ) -> SavedFilter:
     _validate(actor, conditions)
@@ -56,6 +58,7 @@ def create_filter(
         owner=actor.user,
         name=name,
         visibility=visibility,
+        scope=scope,
         conditions=dict(conditions),
     )
 
