@@ -65,6 +65,73 @@ class DealPatch(Schema):
         return self
 
 
+class DealSelection(Schema):
+    """Which deals a bulk action targets: explicit `ids`, or `all` that match the list."""
+
+    ids: list[int] | None = None
+    all: bool = False
+    pipeline_id: int | None = None
+    conditions: DealConditions | None = None
+    search: str | None = None
+    exclude_ids: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _one_mode(self) -> "DealSelection":
+        select_all_args = (self.pipeline_id, self.conditions, self.search, self.exclude_ids)
+        if self.ids is not None:
+            if not self.ids:
+                raise ValueError("ids cannot be empty.")
+            if self.all or any(arg for arg in select_all_args if arg is not None):
+                raise ValueError("Send either ids or all, not both.")
+        elif not self.all:
+            raise ValueError("Send either ids or all.")
+        return self
+
+
+class TagChange(Schema):
+    mode: Literal["add", "remove", "replace"]
+    ids: list[int]
+
+
+class DealBulkChanges(Schema):
+    """Like `DealPatch` without `name`, with `tags` instead of `tag_ids`."""
+
+    value: Money | None = None
+    currency: Currency | None = None
+    pipeline_id: int | None = None
+    stage_id: int | None = None
+    person_id: int | None = None
+    corporation_id: int | None = None
+    owner_id: int | None = None
+    tags: TagChange | None = None
+    status: DealStatus | None = None
+    lost_reason: LostReason | None = None
+    lost_note: str | None = None
+
+    @model_validator(mode="after")
+    def _check_fields(self) -> "DealBulkChanges":
+        if not self.model_fields_set:
+            raise ValueError("Send at least one change.")
+        nullable = {"owner_id", "person_id", "corporation_id"}
+        for field in self.model_fields_set - nullable:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
+
+class DealBulkUpdateIn(Schema):
+    selection: DealSelection
+    changes: DealBulkChanges
+
+
+class DealBulkDeleteIn(Schema):
+    selection: DealSelection
+
+
+class DealBulkOut(Schema):
+    count: int
+
+
 class StageEntryOut(Schema):
     stage_id: int
     entered_at: datetime

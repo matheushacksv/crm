@@ -1,6 +1,7 @@
 """The services that change what a funnel shows push an event after committing."""
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -124,3 +125,24 @@ def test_activity_writes_push_their_deal(pushed, owner, deal):
     assert event in pushed(
         lambda: activity_services.delete_activity(actor=owner, activity_id=activity.pk)
     )
+
+
+def test_bulk_update_pushes_one_deal_event_per_deal(pushed, owner, pipeline, deal):
+    second = deal_services.create_deal(
+        actor=owner,
+        name="Wagner Vinicius",
+        pipeline_id=pipeline.pk,
+        stage_id=pipeline.stages.first().pk,
+        person_id=deal.person_id,
+        corporation_id=deal.corporation_id,
+    )
+    deals = deal_services.select_deals(owner, ids=[deal.pk, second.pk])
+    events = pushed(
+        lambda: deal_services.bulk_update_deals(
+            actor=owner, deals=deals, changes={"value": Decimal("3")}
+        )
+    )
+    company = str(owner.company_id)
+    assert sorted(events, key=lambda e: e[1]["deal_id"]) == [
+        (company, {"kind": "deal", "deal_id": pk}) for pk in sorted([deal.pk, second.pk])
+    ]
