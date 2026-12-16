@@ -2,14 +2,14 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UApp from '@nuxt/ui/components/App.vue'
-import UPagination from '@nuxt/ui/components/Pagination.vue'
 import USelect from '@nuxt/ui/components/Select.vue'
 import { defineComponent, h } from 'vue'
 import DealsPage from '~/pages/deals/index.vue'
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }))
+const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
 mockNuxtImport('useApi', () => () => ({ request }))
+mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 
 const PIPELINES = [
   { id: 1, name: 'Vendas', stages: [{ id: 11, name: 'Qualificado' }, { id: 12, name: 'Proposta' }] },
@@ -33,20 +33,34 @@ const SAVED = { id: 9, name: 'Grandes contas', visibility: 'private', conditions
 const OPEN = JSON.stringify({ all: [{ entity: 'deal', field: 'status', operator: 'is', value: 'open' }], any: [] })
 const WON = JSON.stringify({ all: [{ entity: 'deal', field: 'status', operator: 'is', value: 'won' }], any: [] })
 
+const DEAL2 = { ...DEAL, id: 8, name: 'Wagner Vinicius - Site' }
+
 let deals = { count: 1, next: null, previous: null, results: [DEAL] as unknown[] }
+let nextDeals: unknown[] = [] // page 2
 let favorites: string[] = []
 const put = vi.fn()
+const post = vi.fn()
+
+// The table is its own scroller: `left` is how many pixels are still below the visible part.
+async function scrollTable(left: number) {
+  const el = document.querySelector<HTMLElement>('[data-testid="deals-table"]')!
+  Object.defineProperties(el, { scrollHeight: { value: 2000, configurable: true }, clientHeight: { value: 500, configurable: true } })
+  el.scrollTop = 1500 - left
+  el.dispatchEvent(new Event('scroll'))
+  await flushPromises()
+}
 
 const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results })
 
 function serve() {
-  request.mockImplementation(async (url: string, opts?: { method?: string }) => {
+  request.mockImplementation(async (url: string, opts?: { method?: string, query?: { page?: number } }) => {
     if (opts?.method === 'PUT') return put(url, opts)
+    if (opts?.method === 'POST') return post(url, opts)
     if (url.endsWith('/pipelines')) return page(PIPELINES)
     if (url.endsWith('/members')) return page([])
     if (url.endsWith('/filters')) return page([SAVED])
     if (url.endsWith('/filters/favorites')) return { keys: favorites }
-    if (url.endsWith('/deals')) return structuredClone(deals)
+    if (url.endsWith('/deals')) return structuredClone(opts?.query?.page === 2 ? { ...deals, results: nextDeals } : deals)
     throw new Error(`unexpected ${url}`)
   })
 }
@@ -77,8 +91,11 @@ describe('deal list', () => {
   beforeEach(() => {
     request.mockReset()
     deals = { count: 1, next: null, previous: null, results: [DEAL] }
+    nextDeals = []
     favorites = []
     put.mockReset()
+    post.mockReset()
+    toastAdd.mockReset()
     serve()
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
     useCookie('crm_deal_list_pipeline').value = null
@@ -96,10 +113,10 @@ describe('deal list', () => {
     await mountPage()
 
     expect(request).toHaveBeenCalledWith('/companies/c1/deals', {
-      query: { search: undefined, pipeline_id: undefined, conditions: OPEN, ordering: '-created_at', page: 1, page_size: 20 }
+      query: { search: undefined, pipeline_id: undefined, conditions: OPEN, ordering: '-created_at', page: 1, page_size: 50 }
     })
     expect(rows()).toEqual([[
-      'Wagner Vinicius - CRM', formatMoney('1500.00'), 'Wagner Vinicius', '—', 'Vendas · Proposta', 'Ganho',
+      '', 'Wagner Vinicius - CRM', formatMoney('1500.00'), 'Wagner Vinicius', '—', 'Vendas · Proposta', 'Ganho',
       'Wagner Vinicius', formatDate(DEAL.next_activity_at), formatDate(DEAL.created_at)
     ]])
     expect(document.querySelector('[data-testid="deals-table"] tbody a')!.getAttribute('href')).toBe('/deals/7')
@@ -112,7 +129,7 @@ describe('deal list', () => {
     await flushPromises()
 
     expect(lastQuery()).toMatchObject({ pipeline_id: 1, page: 1 })
-    expect(rows()[0]![4]).toBe('Proposta')
+    expect(rows()[0]![5]).toBe('Proposta')
     expect(useCookie('crm_deal_list_pipeline').value).toBe(1)
     expect(picker(wrapper).props('ui')).toEqual(PICKER_UI)
   })
@@ -149,14 +166,57 @@ describe('deal list', () => {
     expect(lastQuery()).toMatchObject({ search: 'wagner', page: 1 })
   })
 
-  it('pages through more than 20 deals', async () => {
-    deals.count = 45
+  it('loads the next page as the list scrolls down, and from the button', async () => {
+    deals.count = 3
+    nextDeals = [DEAL2]
     const wrapper = await mountPage()
+    expect(rows()).toHaveLength(1)
 
-    wrapper.findComponent(UPagination).vm.$emit('update:page', 2)
+    await scrollTable(500)
+    expect(lastQuery()).toMatchObject({ page: 1 }) // not near the end yet
+
+    await scrollTable(150)
+    expect(lastQuery()).toMatchObject({ page: 2 })
+    expect(rows().map(r => r[1])).toEqual(['Wagner Vinicius - CRM', 'Wagner Vinicius - Site'])
+
+    await wrapper.find('[data-testid="load-more"]').trigger('click')
+    await flushPromises()
+    expect(lastQuery()).toMatchObject({ page: 3 })
+    expect(rows()).toHaveLength(3)
+    expect(wrapper.find('[data-testid="load-more"]').exists()).toBe(false)
+  })
+
+  it('drops a next page that arrives after the list changed', async () => {
+    deals.count = 2
+    nextDeals = [DEAL2]
+    const wrapper = await mountPage()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const served = request.getMockImplementation()!
+    request.mockImplementation(async (url: string, opts?: { query?: { page?: number } }) => {
+      if (opts?.query?.page === 2) await held
+      return served(url, opts)
+    })
+
+    await wrapper.find('[data-testid="load-more"]').trigger('click') // still in flight after the sort
+    await wrapper.find('[data-testid="sort-value"]').trigger('click')
+    await flushPromises()
+    release()
     await flushPromises()
 
-    expect(lastQuery()).toMatchObject({ page: 2 })
+    expect(rows()).toHaveLength(1)
+  })
+
+  it('tells when the next page fails', async () => {
+    deals.count = 2
+    const wrapper = await mountPage()
+    request.mockRejectedValueOnce(new Error('boom'))
+
+    await wrapper.find('[data-testid="load-more"]').trigger('click')
+    await flushPromises()
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível carregar mais negócios', color: 'error' }))
+    expect(rows()).toHaveLength(1)
   })
 
   it('shows the API error', async () => {
@@ -187,11 +247,8 @@ describe('deal list', () => {
       expect(lastQuery()).toMatchObject({ conditions: OPEN })
     })
 
-    it('filters the list, back on the first page, remembers it and clears it with the X', async () => {
-      deals.count = 45
+    it('filters the list, remembers it and clears it with the X', async () => {
       const wrapper = await mountPage()
-      wrapper.findComponent(UPagination).vm.$emit('update:page', 2)
-      await flushPromises()
 
       await openFilters(wrapper)
       options().find(o => o.textContent?.trim() === 'Negócios ganhos')!.click()
@@ -230,5 +287,99 @@ describe('deal list', () => {
 
     expect(lastQuery()).toMatchObject({ ordering: '-created_at' })
     expect(wrapper.find('[data-testid="sort-clear"]').exists()).toBe(false)
+  })
+
+  describe('selection', () => {
+    const box = (testid: string, i = 0) => document.querySelectorAll<HTMLElement>(`[data-testid="${testid}"]`)[i]!
+    const bar = () => document.querySelector('[data-testid="selection-bar"]')?.textContent ?? ''
+    async function click(el: HTMLElement) {
+      el.click()
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      deals = { count: 2, next: null, previous: null, results: [DEAL, DEAL2] }
+      post.mockResolvedValue({ count: 1 })
+    })
+
+    it('deletes the picked rows after a confirmation', async () => {
+      await mountPage()
+      expect(bar()).toBe('')
+
+      await click(box('select-row', 1))
+      expect(bar()).toContain('1 negócio selecionado')
+
+      await click(box('selection-delete'))
+      expect(post).not.toHaveBeenCalled()
+      expect(box('selection-delete').textContent).toContain('Confirmar exclusão')
+
+      const fetches = request.mock.calls.length
+      await click(box('selection-delete'))
+      expect(post).toHaveBeenCalledWith('/companies/c1/deals/bulk-delete', { method: 'POST', body: { selection: { ids: [8] } } })
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: '1 negócio excluído', color: 'success' }))
+      expect(request.mock.calls.length).toBeGreaterThan(fetches) // reloaded
+      expect(bar()).toBe('')
+    })
+
+    it('selects every matching deal, minus the ones left out', async () => {
+      deals.count = 30
+      post.mockResolvedValue({ count: 29 })
+      await mountPage()
+
+      await click(box('select-all'))
+      expect(bar()).toContain('30 negócios selecionados')
+      expect(box('select-row').getAttribute('data-state')).toBe('checked')
+
+      await click(box('select-row'))
+      expect(bar()).toContain('29 negócios selecionados')
+      expect(box('select-all').getAttribute('data-state')).toBe('indeterminate')
+
+      await click(box('selection-delete'))
+      await click(box('selection-delete'))
+      expect(post).toHaveBeenCalledWith('/companies/c1/deals/bulk-delete', {
+        method: 'POST',
+        body: { selection: { all: true, pipeline_id: undefined, conditions: JSON.parse(OPEN), search: undefined, exclude_ids: [7] } }
+      })
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: '29 negócios excluídos' }))
+    })
+
+    it('clears the selection from the button, the header box and a new filter', async () => {
+      const wrapper = await mountPage()
+
+      await click(box('select-row'))
+      await click(box('selection-clear'))
+      expect(bar()).toBe('')
+
+      await click(box('select-row'))
+      await click(box('select-all'))
+      expect(bar()).toBe('')
+
+      await click(box('select-all'))
+      await wrapper.find('[data-testid="sort-value"]').trigger('click')
+      await flushPromises()
+      expect(bar()).toBe('')
+    })
+
+    it('does not delete more than the API allows', async () => {
+      deals.count = 1001
+      await mountPage()
+
+      await click(box('select-all'))
+
+      expect(box('selection-delete').hasAttribute('disabled')).toBe(true)
+    })
+
+    it('tells when the deletion fails and keeps the selection', async () => {
+      post.mockRejectedValue(new Error('boom'))
+      await mountPage()
+
+      await click(box('select-row'))
+      await click(box('selection-delete'))
+      await click(box('selection-delete'))
+
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível excluir os negócios', color: 'error' }))
+      expect(bar()).toContain('1 negócio selecionado')
+      expect(box('selection-delete').textContent).toContain('Excluir')
+    })
   })
 })
