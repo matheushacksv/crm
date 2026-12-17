@@ -29,7 +29,7 @@ const patch = vi.fn()
 let mounted: { unmount: () => void } | undefined
 let saved: ReturnType<typeof vi.fn>
 
-async function mountCard(props: Partial<{ fields: CustomField[], values: Record<string, unknown>, counter: boolean }> = {}) {
+async function mountCard(props: Partial<{ fields: CustomField[], values: Record<string, unknown>, counter: boolean, bare: boolean, requiredKeys: string[], requiredFor: string }> = {}) {
   saved = vi.fn()
   const wrapper = await mountSuspended(
     defineComponent(() => () => h(UApp, null, () => h(CustomFieldsSection, {
@@ -149,5 +149,12 @@ describe('custom fields section', () => {
     expect(document.body.textContent).toContain('Renda inválida')
     expect(saved).not.toHaveBeenCalled()
     expect(all('field-save-one')).toHaveLength(1)
+  })
+
+  it('bare: just the rows, empty ones too, required ones marked', async () => {
+    await mountCard({ bare: true, requiredKeys: ['notes'], requiredFor: 'Fechamento' })
+    expect(rows()).toEqual(['CargoDiretora', 'Observações *—', `Renda${formatMoney('1500.00').replace(/\s/g, ' ')}`, 'Nascimento17/05/1990', 'Newsletter—', 'PadrinhoBia', 'Origem—'])
+    expect(all('sidebar-toggle')).toHaveLength(0)
+    expect(one('required-mark').getAttribute('title')).toBe('Obrigatório para entrar em Fechamento')
   })
 })

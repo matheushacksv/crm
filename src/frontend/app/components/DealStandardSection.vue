@@ -3,6 +3,7 @@
   <SidebarSection
     v-model:show-empty="showEmpty"
     title="Negócio"
+    :bare="!!keys"
     :editing="mode === 'all'"
     :saving="saving"
     :error="error"
@@ -18,6 +19,7 @@
         :editing="mode === 'all'"
         :editing-one="mode === row.key"
         :saving="saving"
+        :required-for="requiredKeys?.includes(row.key) ? requiredFor : undefined"
         editable
         @edit="startEdit(row.key)"
         @save="saveOne(row.key)"
@@ -74,19 +76,19 @@
         </template>
       </SidebarRow>
 
-      <SidebarRow label="Etapa">
+      <SidebarRow v-if="!keys" label="Etapa">
         {{ pipelineName }} · {{ stageName }}
       </SidebarRow>
-      <SidebarRow label="Status">
+      <SidebarRow v-if="!keys" label="Status">
         {{ STATUS_LABELS[deal.status] }}
       </SidebarRow>
-      <SidebarRow v-if="deal.status === 'lost' && deal.lost_reason" label="Motivo da perda">
+      <SidebarRow v-if="!keys && deal.status === 'lost' && deal.lost_reason" label="Motivo da perda">
         {{ deal.lost_reason }}
       </SidebarRow>
-      <SidebarRow v-if="deal.status === 'lost' && deal.lost_note" label="Observação da perda">
+      <SidebarRow v-if="!keys && deal.status === 'lost' && deal.lost_note" label="Observação da perda">
         {{ deal.lost_note }}
       </SidebarRow>
-      <SidebarRow label="Criado em">
+      <SidebarRow v-if="!keys" label="Criado em">
         {{ formatDate(deal.created_at) }}
       </SidebarRow>
     </dl>
@@ -95,6 +97,7 @@
 
 <script setup lang="ts">
 import type { ContactPick } from './ContactPicker.vue'
+import type { StandardKey } from '~/utils/customFields'
 
 type Key = 'value' | 'person' | 'corporation' | 'owner' | 'tags'
 
@@ -129,6 +132,11 @@ const props = defineProps<{
   stageName: string
   /** Opens the Valor editor when mounted (the funnel links here as `?edit=value`). */
   editValue?: boolean
+  /** Embedded in another section (Destaque): just these rows, empty ones too, without the read-only ones. */
+  keys?: StandardKey[]
+  /** The `keys` marked as required to enter the stage named `requiredFor`. */
+  requiredKeys?: StandardKey[]
+  requiredFor?: string
 }>()
 const emit = defineEmits<{ saved: [] }>()
 
@@ -165,7 +173,7 @@ const filled: Record<Key, () => boolean> = {
   owner: () => !!props.deal.owner_id,
   tags: () => props.deal.tags.length > 0
 }
-const editableRows = computed(() => ROWS.filter(r => mode.value === 'all' || showEmpty.value || mode.value === r.key || filled[r.key]()))
+const editableRows = computed(() => ROWS.filter(r => props.keys ? props.keys.includes(r.key) : mode.value === 'all' || showEmpty.value || mode.value === r.key || filled[r.key]()))
 
 function startEdit(next: 'all' | Key) {
   Object.assign(draft, draftFrom(props.deal))

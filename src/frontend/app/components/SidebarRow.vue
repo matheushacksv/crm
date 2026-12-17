@@ -3,7 +3,7 @@
   <!-- While editing, the label goes on top so the editor gets the full (narrow) width. -->
   <div class="group grid gap-x-2 py-1" :class="editing || editingOne ? 'grid-cols-1 gap-y-1' : 'grid-cols-[6.5rem_minmax(0,1fr)]'" data-testid="field-row">
     <dt class="pt-0.5 text-xs text-muted">
-      {{ label }}
+      {{ label }}<span v-if="requiredFor" class="text-error" :title="`Obrigatório para entrar em ${requiredFor}`" data-testid="required-mark"> *</span>
     </dt>
     <dd v-if="editing" class="min-w-0">
       <slot name="editor" />
@@ -36,6 +36,8 @@
 defineProps<{
   label: string
   editable?: boolean
+  /** Name of the stage this field is required to enter: marks the label with a red *. */
+  requiredFor?: string
   editing?: boolean
   editingOne?: boolean
   saving?: boolean

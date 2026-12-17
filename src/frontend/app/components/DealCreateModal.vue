@@ -217,9 +217,6 @@ function blankState() {
   }
 }
 
-// A new deal has nothing yet, so what it would miss is everything the stage requires.
-const BLANK_DEAL = { value: '0', person_id: null, corporation_id: null, owner_id: null, tags: [], custom_fields: {} }
-
 const state = reactive(blankState())
 const saving = ref(false)
 const form = useTemplateRef('form')

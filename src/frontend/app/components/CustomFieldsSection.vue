@@ -3,6 +3,7 @@
   <SidebarSection
     v-model:show-empty="showEmpty"
     :title="title"
+    :bare="bare"
     :count="counter ? `${filledCount}/${fields.length}` : undefined"
     :editing="editingAll"
     :can-edit="fields.length > 0"
@@ -29,6 +30,7 @@
         :editing="editingAll"
         :editing-one="editingKey === field.key"
         :saving="saving"
+        :required-for="requiredKeys?.includes(field.key) ? requiredFor : undefined"
         editable
         @edit="startEditOne(field)"
         @save="saveOne(field)"
@@ -56,6 +58,11 @@ const props = defineProps<{
   endpoint: string
   /** Shows "filled/total" next to the title. */
   counter?: boolean
+  /** Embedded in another section: just the rows, all of them (empty ones too). */
+  bare?: boolean
+  /** Keys of the fields marked as required to enter the stage named `requiredFor`. */
+  requiredKeys?: string[]
+  requiredFor?: string
 }>()
 const emit = defineEmits<{ saved: [] }>()
 
@@ -91,7 +98,7 @@ const filledCount = computed(() => props.fields.filter(filled).length)
 // What is visible: everything while editing all or with the filter on, else the filled ones (and the one being edited).
 const visible = computed(() => [...props.fields]
   .sort((a, b) => a.position - b.position)
-  .filter(f => editingAll.value || showEmpty.value || filled(f) || editingKey.value === f.key))
+  .filter(f => editingAll.value || showEmpty.value || props.bare || filled(f) || editingKey.value === f.key))
 
 const emptyToNull = (value: unknown) => (isEmptyValue(value) ? null : value)
 

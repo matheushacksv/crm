@@ -172,9 +172,12 @@ export interface RequiredCheckDeal {
   custom_fields: Record<string, unknown>
 }
 
-const STANDARD_ORDER: StandardKey[] = ['value', 'person', 'corporation', 'owner', 'tags']
+export const STANDARD_ORDER: StandardKey[] = ['value', 'person', 'corporation', 'owner', 'tags']
 
 const appliesTo = (rules: FieldRules, stageId: number) => rules.is_required && (rules.all_stages || rules.stage_ids.includes(stageId))
+
+/** A new deal has nothing yet, so what it would miss is everything the stage requires. */
+export const BLANK_DEAL: RequiredCheckDeal = { value: '0', person_id: null, corporation_id: null, owner_id: null, tags: [], custom_fields: {} }
 
 /** The required fields of `stageId` that the deal leaves empty (mirror of the backend's `missing_required_fields`). */
 export function missingRequired(deal: RequiredCheckDeal, stageId: number, fields: CustomField[], standard: StandardRule[]) {
