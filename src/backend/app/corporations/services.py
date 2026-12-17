@@ -27,6 +27,8 @@ from app.corporations.models import (
     CorporationEmail,
     CorporationPhone,
 )
+from app.customfields.models import FieldEntity
+from app.customfields.services import clean_values
 from app.people import services as people_services
 from app.tags.models import Tag, TagEntity
 
@@ -43,6 +45,7 @@ CORPORATION_FIELDS = frozenset(
         "tag_ids",
         "phones",
         "emails",
+        "custom_fields",
         *TEXT_FIELDS,
     }
 )
@@ -222,6 +225,7 @@ def create_corporation(
     tag_ids: Iterable[int] = (),
     phones: Iterable[dict[str, Any]] = (),
     emails: Iterable[dict[str, Any]] = (),
+    custom_fields: Mapping[str, Any] | None = None,
 ) -> Corporation:
     columns = _clean_fields(
         {
@@ -251,7 +255,12 @@ def create_corporation(
         [e["email"] for e in email_rows],
         corporation=None,
     )
-    corporation = Corporation(company=actor.company, owner_id=owner_id, **columns)
+    corporation = Corporation(
+        company=actor.company,
+        owner_id=owner_id,
+        custom_fields=clean_values(actor, FieldEntity.CORPORATION, custom_fields or {}),
+        **columns,
+    )
     _save(corporation)
     corporation.tags.set(tags)
     _replace_contacts(corporation, phone_rows, email_rows)
@@ -273,6 +282,13 @@ def update_corporation(*, actor: Membership, corporation_id: int, **fields: Any)
     if "owner_id" in fields:
         _check_owner(actor, fields["owner_id"])
         corporation.owner_id = fields["owner_id"]
+    if "custom_fields" in fields:
+        corporation.custom_fields = clean_values(
+            actor,
+            FieldEntity.CORPORATION,
+            fields["custom_fields"],
+            current=corporation.custom_fields,
+        )
     tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
     phones = emails = None
     if "phones" in fields:

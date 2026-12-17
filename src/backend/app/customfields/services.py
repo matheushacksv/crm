@@ -7,7 +7,9 @@ Keys are generated from the name once and never change or get reused (not even
 after the field is deleted), because values stored on records are keyed by them.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.db import IntegrityError, transaction
@@ -379,3 +381,124 @@ def prepare_new_field(field: FieldDefinition) -> None:
     generated key and its place at the end of the entity's list."""
     field.key = _generate_key(field.company_id, field.entity, field.name)
     field.position = _alive_of(field.company_id, field.entity).count()
+
+
+# ---------- values ----------
+
+TEXT_MAX = 255
+LONG_TEXT_MAX = 10000
+
+
+def _text(value: Any, max_length: int) -> str:
+    if not isinstance(value, str) or len(value.strip()) > max_length:
+        raise ValueError
+    return value.strip()
+
+
+def _decimal(value: Any) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal | str):
+        raise ValueError
+    try:
+        number = Decimal(str(value).strip())
+    except InvalidOperation:
+        raise ValueError from None
+    if not number.is_finite():
+        raise ValueError
+    return number
+
+
+def _number(value: Any) -> int | float:
+    number = _decimal(value)
+    return int(number) if number == number.to_integral_value() else float(number)
+
+
+def _money(value: Any) -> str:
+    try:
+        return f"{_decimal(value).quantize(Decimal('0.01')):.2f}"
+    except InvalidOperation:  # too many digits for the context precision
+        raise ValueError from None
+
+
+def _date(value: Any) -> str:
+    text = _text(value, 10)
+    if date.fromisoformat(text).isoformat() != text:
+        raise ValueError
+    return text
+
+
+def _boolean(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError
+    return value
+
+
+def _id_in(value: Any, valid: set[int]) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value not in valid:
+        raise ValueError
+    return value
+
+
+def _list(value: Any) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError
+    return value
+
+
+def _is_empty(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip()) or value == []
+
+
+def _cleaner(actor: Membership, field: FieldDefinition) -> Callable[[Any], Any]:
+    match field.field_type:
+        case FieldType.TEXT:
+            return lambda v: _text(v, TEXT_MAX)
+        case FieldType.LONG_TEXT:
+            return lambda v: _text(v, LONG_TEXT_MAX)
+        case FieldType.NUMBER:
+            return _number
+        case FieldType.MONEY:
+            return _money
+        case FieldType.DATE:
+            return _date
+        case FieldType.BOOLEAN:
+            return _boolean
+        case FieldType.USER:
+            members = Membership.objects.active().filter(company_id=actor.company_id)
+            users = set(members.values_list("user_id", flat=True))
+            return lambda v: _id_in(v, users)
+        case _:  # single_option / multiple_options
+            options = set(FieldOption.objects.filter(field=field).values_list("pk", flat=True))
+            if field.field_type == FieldType.SINGLE_OPTION:
+                return lambda v: _id_in(v, options)
+            return lambda v: sorted({_id_in(item, options) for item in _list(v)})
+
+
+def clean_values(
+    actor: Membership,
+    entity: str,
+    values: Mapping[str, Any],
+    *,
+    current: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The custom field values to store: `current` with `values` merged in, key by key.
+
+    Keys must belong to an alive field of `entity` in the actor's company. An empty
+    value (null, blank string, empty list) removes the key; keys of deleted fields
+    already stored are kept. `is_required` is not enforced here.
+    """
+    result = dict(current or {})
+    if not values:
+        return result
+    fields = {f.key: f for f in FieldDefinition.objects.for_tenant(actor).filter(entity=entity)}
+    for key, value in values.items():
+        field = fields.get(key)
+        if field is None:
+            raise InvalidData(f"Unknown custom field: {key}.")
+        if _is_empty(value):
+            result.pop(key, None)
+            continue
+        try:
+            result[key] = _cleaner(actor, field)(value)
+        except ValueError:
+            raise InvalidData(f"Invalid value for {field.name}.") from None
+    return result

@@ -34,6 +34,7 @@ SHAPE = {
     "tags",
     "phones",
     "emails",
+    "custom_fields",
     "created_at",
     "updated_at",
     "next_activity_at",

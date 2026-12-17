@@ -41,6 +41,7 @@ SHAPE = {
     "owner_id",
     "owner_name",
     "tags",
+    "custom_fields",
     "won_at",
     "lost_at",
     "closed_at",

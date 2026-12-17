@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from ninja import FilterLookup, Schema
 from pydantic import Field, StringConstraints, model_validator
@@ -37,6 +37,7 @@ class PersonIn(Schema):
     tag_ids: list[int] = Field(default_factory=list)
     phones: list[PhoneIn] = Field(default_factory=list)
     emails: list[EmailIn] = Field(default_factory=list)
+    custom_fields: dict[str, Any] = Field(default_factory=dict)
 
 
 class PersonPatch(Schema):
@@ -49,6 +50,7 @@ class PersonPatch(Schema):
     tag_ids: list[int] | None = None
     phones: list[PhoneIn] | None = None
     emails: list[EmailIn] | None = None
+    custom_fields: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _reject_null(self) -> "PersonPatch":
@@ -89,6 +91,7 @@ class PersonOut(Schema):
     tags: list[TagRefOut]
     phones: list[PhoneOut]
     emails: list[EmailOut]
+    custom_fields: dict[str, Any]
     created_at: datetime
     updated_at: datetime
     open_deals_count: int
@@ -159,13 +162,15 @@ class PersonBulkChanges(Schema):
     owner_id: int | None = None
     corporation_id: int | None = None
     tags: TagChange | None = None
+    custom_fields: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _check_fields(self) -> "PersonBulkChanges":
         if not self.model_fields_set:
             raise ValueError("Send at least one change.")
-        if "tags" in self.model_fields_set and self.tags is None:
-            raise ValueError("tags cannot be null.")
+        for field in ("tags", "custom_fields"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
         return self
 
 

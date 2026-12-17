@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from ninja import FilterLookup, Schema
 from pydantic import Field, StringConstraints, model_validator
@@ -37,6 +37,7 @@ class CorporationIn(Schema):
     tag_ids: list[int] = Field(default_factory=list)
     phones: list[PhoneIn] = Field(default_factory=list)
     emails: list[EmailIn] = Field(default_factory=list)
+    custom_fields: dict[str, Any] = Field(default_factory=dict)
 
 
 class CorporationPatch(Schema):
@@ -57,6 +58,7 @@ class CorporationPatch(Schema):
     tag_ids: list[int] | None = None
     phones: list[PhoneIn] | None = None
     emails: list[EmailIn] | None = None
+    custom_fields: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _reject_null(self) -> "CorporationPatch":
@@ -85,6 +87,7 @@ class CorporationOut(Schema):
     tags: list[TagRefOut]
     phones: list[PhoneOut]
     emails: list[EmailOut]
+    custom_fields: dict[str, Any]
     created_at: datetime
     updated_at: datetime
     open_deals_count: int
@@ -144,6 +147,7 @@ class CorporationBulkChanges(Schema):
     state: State | None = None
     owner_id: int | None = None
     tags: TagChange | None = None
+    custom_fields: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _check_fields(self) -> "CorporationBulkChanges":

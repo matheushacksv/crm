@@ -20,6 +20,8 @@ from app.activities.services import follow_deal_links
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Company, Membership
 from app.corporations.models import Corporation
+from app.customfields.models import FieldEntity
+from app.customfields.services import clean_values
 from app.deals.conditions import conditions_q
 from app.deals.models import Currency, Deal, DealStatus, LostReason
 from app.people.models import Person
@@ -42,6 +44,7 @@ DEAL_FIELDS = frozenset(
         "status",
         "lost_reason",
         "lost_note",
+        "custom_fields",
     }
 )
 
@@ -229,6 +232,7 @@ def create_deal(
     corporation_id: int | None = None,
     owner_id: int | None = None,
     tag_ids: Iterable[int] = (),
+    custom_fields: Mapping[str, Any] | None = None,
 ) -> Deal:
     name = _clean_name(name)
     _check_value(value)
@@ -238,6 +242,7 @@ def create_deal(
     owner_id = owner_id if owner_id is not None else actor.user_id
     _check_owner(actor, owner_id)
     tags = _check_tags(actor, tag_ids)
+    values = clean_values(actor, FieldEntity.DEAL, custom_fields or {})
     with pghistory.context(user=actor.user_id):
         deal = Deal.objects.create(
             company=actor.company,
@@ -249,6 +254,7 @@ def create_deal(
             person_id=person_id,
             corporation_id=corporation_id,
             owner_id=owner_id,
+            custom_fields=values,
             stage_changed_at=timezone.now(),
         )
     deal.tags.set(tags)
@@ -307,6 +313,10 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
         _check_owner(actor, fields["owner_id"])
         deal.owner_id = fields["owner_id"]
     tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
+    if "custom_fields" in fields:
+        deal.custom_fields = clean_values(
+            actor, FieldEntity.DEAL, fields["custom_fields"], current=deal.custom_fields
+        )
     _apply_status(
         deal, fields.get("status", deal.status), fields.get("lost_reason"), fields.get("lost_note")
     )
