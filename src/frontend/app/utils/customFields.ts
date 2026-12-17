@@ -1,3 +1,4 @@
+import { apiErrorStatus } from './apiError'
 import { formatMoney } from './format'
 
 export type FieldEntity = 'deal' | 'person' | 'corporation'
@@ -150,5 +151,45 @@ export function formatFieldValue(field: CustomField, value: unknown, memberName?
       return field.options.filter(o => (value as number[]).includes(o.id)).map(o => o.label).join(', ') || '—'
     case 'user': return memberName?.(value as number) ?? '—'
     default: return String(value)
+  }
+}
+
+const REQUIRED_ERROR = 'Fill in the required fields for this stage'
+
+/** The API's 422 for moving a deal into a stage whose required fields are empty. */
+export function isRequiredFieldsError(error: unknown): boolean {
+  if (apiErrorStatus(error) !== 422) return false
+  const detail = (error as { data?: { detail?: unknown } }).data?.detail
+  return typeof detail === 'string' && detail.startsWith(REQUIRED_ERROR)
+}
+
+export interface RequiredCheckDeal {
+  value: string
+  person_id: number | null
+  corporation_id: number | null
+  owner_id: number | null
+  tags: { id: number }[]
+  custom_fields: Record<string, unknown>
+}
+
+const STANDARD_ORDER: StandardKey[] = ['value', 'person', 'corporation', 'owner', 'tags']
+
+const appliesTo = (rules: FieldRules, stageId: number) => rules.is_required && (rules.all_stages || rules.stage_ids.includes(stageId))
+
+/** The required fields of `stageId` that the deal leaves empty (mirror of the backend's `missing_required_fields`). */
+export function missingRequired(deal: RequiredCheckDeal, stageId: number, fields: CustomField[], standard: StandardRule[]) {
+  const empty: Record<StandardKey, boolean> = {
+    value: Number(deal.value) === 0,
+    person: deal.person_id === null,
+    corporation: deal.corporation_id === null,
+    owner: deal.owner_id === null,
+    tags: deal.tags.length === 0
+  }
+  const applying = new Set(standard.filter(r => appliesTo(r, stageId)).map(r => r.key))
+  return {
+    standard: STANDARD_ORDER.filter(key => applying.has(key) && empty[key]),
+    custom: fields
+      .filter(f => appliesTo(f, stageId) && isEmptyValue(deal.custom_fields[f.key]))
+      .sort((a, b) => a.position - b.position)
   }
 }

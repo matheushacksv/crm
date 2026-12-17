@@ -242,6 +242,13 @@
 
       </template>
 
+      <DealRequiredFieldsModal
+        v-if="requiredMove"
+        v-model:open="requiredOpen"
+        :deal-id="requiredMove.dealId"
+        :stage-id="requiredMove.stageId"
+        @moved="refreshNuxtData('funnel-board')"
+      />
       <DealCreateModal
         v-if="pipeline && createStage !== null"
         v-model:open="createOpen"
@@ -431,7 +438,11 @@ async function onDrop(stageId: number) {
   }
   catch (err) {
     deal.stage_id = from
-    toast.add({ title: 'Não foi possível mover o negócio', description: apiErrorMessage(err), color: 'error' })
+    if (isRequiredFieldsError(err)) {
+      requiredMove.value = { dealId: deal.id, stageId }
+      requiredOpen.value = true
+    }
+    else toast.add({ title: 'Não foi possível mover o negócio', description: apiErrorMessage(err), color: 'error' })
   }
   finally {
     moving.value = false
@@ -441,7 +452,9 @@ async function onDrop(stageId: number) {
 // Other users' changes arrive as events: refetch quietly, but never under the editor, a drag or a move
 // being saved (a stale refetch would jump the card back); those catch up once they end.
 const moving = ref(false)
-const busy = computed(() => editing.value !== null || dragging.value !== null || moving.value)
+const requiredOpen = ref(false)
+const requiredMove = ref<{ dealId: number, stageId: number } | null>(null)
+const busy = computed(() => editing.value !== null || dragging.value !== null || moving.value || requiredOpen.value)
 const stale = { pipelines: false, board: false }
 let debounce: ReturnType<typeof setTimeout> | undefined
 

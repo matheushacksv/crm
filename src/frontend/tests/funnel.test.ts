@@ -99,8 +99,8 @@ function mockApi({ deals = [deal(1, 1)], summary = [{ stage_id: 1, count: 1, tot
 // UApp provides what the card tooltips need, as in the real app.
 const Board = defineComponent(() => () => h(UApp, null, () => h(IndexPage)))
 
-async function mountBoard() {
-  const wrapper = await mountSuspended(Board)
+async function mountBoard(stubs = {}) {
+  const wrapper = await mountSuspended(Board, { global: { stubs } })
   await flushPromises()
   return wrapper
 }
@@ -192,6 +192,24 @@ describe('funnel page', () => {
     await drag(wrapper, 0, 0)
 
     expect(patch).not.toHaveBeenCalled()
+  })
+
+  it('asks for the required fields instead of warning, and refreshes once they are saved', async () => {
+    const detail = 'Fill in the required fields for this stage: Valor'
+    mockApi({ patch: vi.fn().mockRejectedValue({ status: 422, data: { detail } }) })
+    const wrapper = await mountBoard({ DealRequiredFieldsModal: true })
+
+    await drag(wrapper, 0, 1)
+
+    const modal = wrapper.findComponent({ name: 'DealRequiredFieldsModal' })
+    expect(modal.props()).toMatchObject({ dealId: 1, stageId: 2, open: true })
+    expect(toastAdd).not.toHaveBeenCalled()
+    expect(cardsIn(wrapper, 0)).toEqual(['Negócio 1'])
+
+    request.mockClear()
+    modal.vm.$emit('moved', {})
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals', expect.anything())
   })
 
   it('puts the card back and warns when saving fails', async () => {
