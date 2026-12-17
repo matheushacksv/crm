@@ -1,10 +1,11 @@
 <!-- Editable phones or e-mails of a person/corporation: value, type, primary star and remove.
-     Inside a UForm, row errors are named "phones.0" / "emails.0" (see contactRowErrors). -->
+     Inside a UForm, row errors are named "phones.0" / "emails.0" (see contactRowErrors).
+     `compact` is for narrow columns: no label, the value on its own line and type, star and remove below it. -->
 <template>
-  <UFormField :label="LISTS[kind].label" :name="kind">
+  <UFormField :label="compact ? undefined : LISTS[kind].label" :name="kind">
     <div class="space-y-1.5">
-      <div v-for="(row, i) in rows" :key="i" class="flex items-start gap-1">
-        <UFormField :name="`${kind}.${i}`" class="flex-1">
+      <div v-for="(row, i) in rows" :key="i" class="flex items-start gap-1" :class="{ 'flex-wrap': compact }" data-testid="contact-row">
+        <UFormField :name="`${kind}.${i}`" class="flex-1" :class="{ 'basis-full': compact }">
           <UInput
             v-model="row.value"
             :icon="LISTS[kind].icon"
@@ -14,7 +15,7 @@
             class="w-full"
           />
         </UFormField>
-        <USelect v-model="row.type" :items="LISTS[kind].types" :aria-label="`Tipo do ${LISTS[kind].item.toLowerCase()}`" class="w-48" />
+        <USelect v-model="row.type" :items="LISTS[kind].types" :aria-label="`Tipo do ${LISTS[kind].item.toLowerCase()}`" :class="compact ? 'min-w-0 flex-1' : 'w-48'" />
         <UTooltip :text="row.is_primary ? 'Principal' : 'Tornar principal'">
           <UButton
             :icon="row.is_primary ? 'i-lucide-star' : 'i-lucide-star-off'"
@@ -52,7 +53,7 @@
 <script setup lang="ts">
 import type { ContactRow } from '~/utils/contacts'
 
-defineProps<{ kind: 'phones' | 'emails' }>()
+defineProps<{ kind: 'phones' | 'emails', compact?: boolean }>()
 const rows = defineModel<ContactRow[]>({ required: true })
 
 const typeItems = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }))

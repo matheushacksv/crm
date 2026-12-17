@@ -63,7 +63,7 @@
             <UInput v-model="state.city" class="w-full" />
           </UFormField>
           <UFormField label="UF" name="state">
-            <USelect v-model="state.state" :items="STATE_ITEMS" class="w-full" />
+            <USelect v-model="state.state" :items="STATE_CHOICES" class="w-full" />
           </UFormField>
         </fieldset>
 
@@ -114,12 +114,6 @@ const props = defineProps<{ corporation: EditableCorporation }>()
 const emit = defineEmits<{ saved: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 
-// USelect can't hold '' as an item value: "no state" is 'none' and is sent as ''.
-const NO_STATE = 'none'
-const STATE_ITEMS = [
-  { value: NO_STATE, label: '—' },
-  ...'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ').map(uf => ({ value: uf, label: uf }))
-]
 const TEXT_FIELDS = ['website', 'segment', 'street', 'number', 'complement', 'neighborhood', 'city'] as const
 
 const api = useApi()
@@ -153,9 +147,7 @@ watch(open, (isOpen) => {
 function validate(values: Partial<typeof state>): FormError[] {
   const errors: FormError[] = contactRowErrors(values)
   if (!values.name?.trim()) errors.unshift({ name: 'name', message: 'Informe o nome.' })
-  // The backend keeps only the digits of the CEP and wants all 8.
-  const zip = values.zip_code?.replace(/\D/g, '') ?? ''
-  if (zip && zip.length !== 8) errors.push({ name: 'zip_code', message: 'CEP inválido, ex.: 01310-100.' })
+  if (!isValidZip(values.zip_code ?? '')) errors.push({ name: 'zip_code', message: ZIP_ERROR })
   return errors
 }
 

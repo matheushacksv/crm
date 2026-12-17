@@ -77,8 +77,37 @@ const standardRules = (important: string[] = []) =>
 let FIELDS: ReturnType<typeof field>[] = []
 let STANDARD = standardRules()
 let GROUPS: Record<string, unknown>[] = []
-let PERSON_VALUES: Record<string, unknown> = {}
-let CORPORATION_VALUES: Record<string, unknown> = {}
+const PERSON = {
+  id: 3,
+  name: 'Ana Lima',
+  cpf: '12345678909',
+  owner_id: 2,
+  owner_name: 'Bia',
+  corporation_id: 4,
+  corporation_name: 'Acme SA',
+  tags: [],
+  phones: [{ number: '+5511987654321', type: 'mobile', is_primary: true }],
+  emails: [{ email: 'ana@acme.com', type: 'work', is_primary: true }]
+}
+const CORPORATION = {
+  id: 4,
+  name: 'Acme SA',
+  cnpj: '11222333000181',
+  website: 'acme.com.br',
+  segment: 'Indústria',
+  zip_code: '01310100',
+  street: 'Av. Paulista',
+  number: '1000',
+  complement: '',
+  neighborhood: 'Bela Vista',
+  city: 'São Paulo',
+  state: 'SP',
+  owner_id: 2,
+  owner_name: 'Bia',
+  tags: [],
+  phones: [],
+  emails: []
+}
 const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results })
 
 function mockApi(
@@ -95,8 +124,8 @@ function mockApi(
     if (url === '/companies/c1/custom-fields') return page(FIELDS.filter(f => f.entity === opts!.query!.entity))
     if (url === '/companies/c1/custom-field-groups') return page(GROUPS.filter(g => g.entity === opts!.query!.entity))
     if (url === '/companies/c1/custom-fields/standard') return STANDARD
-    if (url === '/companies/c1/people/3') return { custom_fields: PERSON_VALUES }
-    if (url === '/companies/c1/corporations/4') return { custom_fields: CORPORATION_VALUES }
+    if (url === '/companies/c1/people/3') return PERSON
+    if (url === '/companies/c1/corporations/4') return CORPORATION
     if (url === '/companies/c1/members') return { count: 1, next: null, previous: null, results: [{ user_id: 2, email: 'bia@acme.com', name: 'Bia' }] }
     throw new Error(`unexpected ${url}`)
   })
@@ -132,8 +161,6 @@ describe('deal page', () => {
     FIELDS = []
     GROUPS = []
     STANDARD = standardRules()
-    PERSON_VALUES = {}
-    CORPORATION_VALUES = {}
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
   })
 
@@ -420,8 +447,6 @@ describe('deal page', () => {
   describe('custom fields', () => {
     const sectionTitles = (wrapper: Awaited<ReturnType<typeof mountDeal>>) =>
       wrapper.find('[data-testid="deal-card"]').findAll('h3').map(h => h.text().replace(/\s+/g, ' '))
-    const cards = (wrapper: Awaited<ReturnType<typeof mountDeal>>) =>
-      ['deal', 'person', 'corporation'].map(k => wrapper.find(`[data-testid="${k}-custom-fields"]`))
 
     it('shows important standard and custom fields on top, and keeps them below', async () => {
       STANDARD = standardRules(['value', 'person', 'tags'])
@@ -480,7 +505,7 @@ describe('deal page', () => {
       const deal = { ...DEAL, custom_fields: { there: 'c' } }
       mockApi(vi.fn((_url: string, opts: { body: Record<string, unknown> }) => ({ ...deal, ...opts.body })), deal)
       const wrapper = await mountDeal()
-      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes'])
+      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes', 'Pessoa', 'Empresa'])
       expect(wrapper.find('[data-testid="deal-card"]').text()).not.toContain('Outra etapa')
 
       await stageButtons(wrapper)[2]!.trigger('click')
@@ -494,7 +519,7 @@ describe('deal page', () => {
 
       const wrapper = await mountDeal()
 
-      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes'])
+      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes', 'Pessoa', 'Empresa'])
       const none = wrapper.find('[data-testid="fields-none"]')
       expect(none.text()).toContain('Nenhum campo personalizado.')
       expect(none.find('a').attributes('href')).toBe('/settings/fields')
@@ -516,58 +541,48 @@ describe('deal page', () => {
 
       const wrapper = await mountDeal()
 
-      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes', 'Primeiro1/1', 'Segundo0/1'])
+      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes', 'Primeiro1/1', 'Segundo0/1', 'Pessoa', 'Empresa'])
     })
 
-    it('shows the person and corporation fields with their values and titles', async () => {
+    it('shows the linked person and corporation data, not their custom fields', async () => {
       FIELDS = [field(1, 'person', 'role', 'Cargo'), field(2, 'corporation', 'size', 'Porte')]
-      PERSON_VALUES = { role: 'Diretora' }
-      CORPORATION_VALUES = { size: 'Grande' }
       mockApi()
 
       const wrapper = await mountDeal()
 
-      const [, person, corporation] = cards(wrapper)
-      expect(person!.text()).toContain('Pessoa · Ana Lima')
-      expect(person!.text()).toContain('Diretora')
-      expect(corporation!.text()).toContain('Empresa · Acme SA')
-      expect(corporation!.text()).toContain('Grande')
+      const person = wrapper.find('[data-testid="deal-person"]').text()
+      for (const part of ['Ana Lima', '123.456.789-09', '(11) 98765-4321', 'ana@acme.com', 'Acme SA', 'Bia']) expect(person).toContain(part)
+      const corporation = wrapper.find('[data-testid="deal-corporation"]').text()
+      for (const part of ['11.222.333/0001-81', 'acme.com.br', 'Indústria', 'Av. Paulista, 1000', '01310-100']) expect(corporation).toContain(part)
+      expect(wrapper.text()).not.toContain('Cargo')
+      expect(wrapper.text()).not.toContain('Porte')
+      expect(request).not.toHaveBeenCalledWith('/companies/c1/custom-fields', { query: { entity: 'person', page_size: 100 } })
+      expect(request).not.toHaveBeenCalledWith('/companies/c1/custom-fields', { query: { entity: 'corporation', page_size: 100 } })
     })
 
-    it('has no person or corporation card without fields or without them on the deal', async () => {
-      FIELDS = [field(1, 'person', 'role', 'Cargo')]
+    it('has no Pessoa or Empresa section without them on the deal', async () => {
       mockApi(undefined, { ...DEAL, person_id: null, person_name: null, corporation_id: null, corporation_name: null })
 
       const wrapper = await mountDeal()
 
-      expect(cards(wrapper).map(c => c.exists())).toEqual([false, false, false])
+      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes'])
       expect(request).not.toHaveBeenCalledWith(expect.stringContaining('/people/'), expect.anything())
+      expect(request).not.toHaveBeenCalledWith(expect.stringContaining('/corporations/'), expect.anything())
     })
 
-    it('has no corporation card when there are no corporation fields', async () => {
-      FIELDS = [field(1, 'person', 'role', 'Cargo')]
-      PERSON_VALUES = { role: 'Diretora' }
-      mockApi()
-
-      const wrapper = await mountDeal()
-
-      expect(cards(wrapper).map(c => c.exists())).toEqual([false, true, false])
-    })
-
-    it('refetches after a card saves', async () => {
-      FIELDS = [field(1, 'person', 'role', 'Cargo')]
-      PERSON_VALUES = { role: 'Diretora' }
+    it('saves a section and refetches the deal', async () => {
       const patch = mockApi()
       const wrapper = await mountDeal()
       const dealGets = () => request.mock.calls.filter(c => c[0] === '/companies/c1/deals/5' && !c[1]).length
       const before = dealGets()
+      const row = wrapper.findAll('[data-testid="deal-person"] [data-testid="field-row"]').find(r => r.find('dt').text() === 'CPF')!
 
-      await wrapper.find('[data-testid="person-custom-fields"] [data-testid="field-edit-one"]').trigger('click')
-      await wrapper.find('[data-testid="person-custom-fields"] input').setValue('CEO')
-      await wrapper.find('[data-testid="field-save-one"]').trigger('click')
+      await row.find('[data-testid="field-edit-one"]').trigger('click')
+      await row.find('input').setValue('52998224725')
+      await wrapper.find('[data-testid="deal-person"] [data-testid="field-save-one"]').trigger('click')
       await flushPromises()
 
-      expect(patch).toHaveBeenCalledWith('/companies/c1/people/3', expect.objectContaining({ body: { custom_fields: { role: 'CEO' } } }))
+      expect(patch).toHaveBeenCalledWith('/companies/c1/people/3', expect.objectContaining({ body: { cpf: '52998224725' } }))
       expect(dealGets()).toBe(before + 1)
     })
   })

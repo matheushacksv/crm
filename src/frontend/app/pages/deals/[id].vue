@@ -52,7 +52,7 @@
         :description="apiErrorMessage(error)"
       />
 
-      <USkeleton v-else-if="status === 'pending'" class="h-40 w-full" />
+      <USkeleton v-else-if="status === 'pending' && !data" class="h-40 w-full" />
 
       <div v-else-if="data" class="space-y-4">
         <section class="flex flex-wrap items-center justify-between gap-2" data-testid="deal-header">
@@ -168,29 +168,11 @@
                   always-ungrouped
                   @saved="refresh()"
                 />
+                <PersonSection v-if="data.person" :person="data.person" data-testid="deal-person" @saved="refresh()" />
+                <CorporationSection v-if="data.corporation" :corporation="data.corporation" data-testid="deal-corporation" @saved="refresh()" />
               </div>
             </UCard>
 
-            <CustomFieldsCard
-              v-if="data.deal.person_id && data.person_fields.length"
-              :title="`Pessoa · ${data.deal.person_name}`"
-              :fields="data.person_fields"
-              :groups="data.person_groups"
-              :values="data.person_values"
-              :endpoint="`${baseUrl}/people/${data.deal.person_id}`"
-              data-testid="person-custom-fields"
-              @saved="refresh()"
-            />
-            <CustomFieldsCard
-              v-if="data.deal.corporation_id && data.corporation_fields.length"
-              :title="`Empresa · ${data.deal.corporation_name}`"
-              :fields="data.corporation_fields"
-              :groups="data.corporation_groups"
-              :values="data.corporation_values"
-              :endpoint="`${baseUrl}/corporations/${data.deal.corporation_id}`"
-              data-testid="corporation-custom-fields"
-              @saved="refresh()"
-            />
           </div>
 
           <UCard data-testid="activities">
@@ -308,7 +290,9 @@
 </template>
 
 <script setup lang="ts">
+import type { DealCorporation } from '~/components/CorporationSection.vue'
 import type { MovePipeline } from '~/components/DealPipelineModal.vue'
+import type { DealPerson } from '~/components/PersonSection.vue'
 import type { Activity } from '~/utils/activities'
 import type { StageEntry } from '~/utils/stages'
 import type { CustomField, FieldEntity, FieldGroup, StandardRule } from '~/utils/customFields'
@@ -367,13 +351,14 @@ const { data, status, error, refresh } = await useAsyncData(
     const fieldQuery = (entity: FieldEntity) => ({ query: { entity, page_size: 100 } })
     const fields = (entity: FieldEntity) => api.request<Page<CustomField>>(`${base}/custom-fields`, fieldQuery(entity))
     const groups = (entity: FieldEntity) => api.request<Page<FieldGroup>>(`${base}/custom-field-groups`, fieldQuery(entity))
-    const values = async (resource: string, id: number | null) =>
-      id ? (await api.request<{ custom_fields: Record<string, unknown> }>(`${base}/${resource}/${id}`)).custom_fields : {}
-    const [pipeline, dealFields, dealGroups, personFields, personGroups, corporationFields, corporationGroups, standard, personValues, corporationValues] = await Promise.all([
+    function linked<T>(resource: string, id: number | null) {
+      return id ? api.request<T>(`${base}/${resource}/${id}`) : null
+    }
+    const [pipeline, dealFields, dealGroups, standard, person, corporation] = await Promise.all([
       api.request<Pipeline>(`${base}/pipelines/${deal.pipeline_id}`),
-      fields('deal'), groups('deal'), fields('person'), groups('person'), fields('corporation'), groups('corporation'),
+      fields('deal'), groups('deal'),
       api.request<StandardRule[]>(`${base}/custom-fields/standard`),
-      values('people', deal.person_id), values('corporations', deal.corporation_id)
+      linked<DealPerson>('people', deal.person_id), linked<DealCorporation>('corporations', deal.corporation_id)
     ])
     // Member names only when the Importante card shows a user field (the cards load their own).
     const members = dealFields.results.some(f => f.is_important && f.field_type === 'user')
@@ -386,12 +371,8 @@ const { data, status, error, refresh } = await useAsyncData(
       member_names: Object.fromEntries(members.map(m => [m.user_id, m.name || m.email])) as Record<number, string>,
       deal_fields: dealFields.results,
       deal_groups: dealGroups.results,
-      person_fields: personFields.results,
-      person_groups: personGroups.results,
-      person_values: personValues,
-      corporation_fields: corporationFields.results,
-      corporation_groups: corporationGroups.results,
-      corporation_values: corporationValues
+      person,
+      corporation
     }
   },
   { watch: [company] }

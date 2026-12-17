@@ -169,23 +169,15 @@ function phoneOf(person: PersonRow) {
   return phone && formatPhone(phone.number)
 }
 
-/** "Av. Paulista, 1000 - sala 5 · Bela Vista · São Paulo/SP · 01310-100" */
-function address(c: Corporation) {
-  const street = [c.street, c.number].filter(Boolean).join(', ') + (c.complement ? ` - ${c.complement}` : '')
-  return [street, c.neighborhood, [c.city, c.state].filter(Boolean).join('/'), c.zip_code && formatZip(c.zip_code)]
-    .filter(Boolean)
-    .join(' · ')
-}
-
 const details = computed<DetailRow[]>(() => {
   const c = data.value?.corporation
   if (!c) return []
   return [
     { label: 'CNPJ', value: c.cnpj && formatCnpj(c.cnpj) },
     { label: 'Segmento', value: c.segment },
-    { label: 'Site', value: c.website, to: /^https?:\/\//.test(c.website) ? c.website : `https://${c.website}`, external: true },
+    { label: 'Site', value: c.website, to: websiteUrl(c.website), external: true },
     { label: 'Responsável', value: c.owner_name },
-    { label: 'Endereço', value: address(c) },
+    { label: 'Endereço', value: formatAddress(c) },
     { label: 'Criada em', value: formatDate(c.created_at) }
   ]
 })
