@@ -82,7 +82,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   { label: 'Empresas', icon: 'i-lucide-building-2', to: '/corporations', active: route.path.startsWith('/corporations') },
   // Settings are for those who manage the company.
   ...(company.value?.role === 'owner' || company.value?.role === 'admin'
-    ? [{ label: 'Configurações', icon: 'i-lucide-settings', to: '/settings/fields', active: route.path.startsWith('/settings') }]
+    ? [{ label: 'Configurações', icon: 'i-lucide-settings', to: '/settings', active: route.path.startsWith('/settings') }]
     : [])
 ])
 

@@ -101,10 +101,10 @@ describe('settings link', () => {
     useCompany().companies.value = [ACME]
     useCompany().company.value = ACME
     const wrapper = await mountSuspended(Shell)
-    expect(wrapper.find('a[href="/settings/fields"]').text()).toContain('Configurações')
+    expect(wrapper.find('a[href="/settings"]').text()).toContain('Configurações')
 
     useCompany().company.value = BETA
     await flushPromises()
-    expect(wrapper.find('a[href="/settings/fields"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/settings"]').exists()).toBe(false)
   })
 })
