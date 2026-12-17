@@ -49,7 +49,14 @@ class TestStandardList:
         response = as_("member").get(standard_url(company))
         assert response.status_code == 200
         assert response.json() == [
-            {"key": key, "is_important": False, "required_stage_ids": []} for key in KEYS
+            {
+                "key": key,
+                "is_important": False,
+                "is_required": False,
+                "all_stages": True,
+                "stage_ids": [],
+            }
+            for key in KEYS
         ]
 
 
@@ -63,14 +70,21 @@ class TestStandardUpdate:
     def test_managers_update(self, as_, company, stages, role):
         response = as_(role).patch(
             standard_url(company, "person"),
-            {"is_important": True, "required_stage_ids": [stages[1].pk]},
+            {
+                "is_important": True,
+                "is_required": True,
+                "all_stages": False,
+                "stage_ids": [stages[1].pk],
+            },
             content_type=JSON,
         )
         assert response.status_code == 200
         assert response.json() == {
             "key": "person",
             "is_important": True,
-            "required_stage_ids": [stages[1].pk],
+            "is_required": True,
+            "all_stages": False,
+            "stage_ids": [stages[1].pk],
         }
         listed = as_("member").get(standard_url(company)).json()
         assert listed[1]["is_important"] is True
@@ -94,9 +108,12 @@ class TestStandardUpdate:
             ("nope", {"is_important": True}),
             ("value", {}),
             ("value", {"is_important": None}),
-            ("value", {"required_stage_ids": None}),
+            ("value", {"stage_ids": None}),
+            ("value", {"is_required": None}),
+            ("value", {"all_stages": None}),
+            ("value", {"all_stages": False}),
             ("value", {"other": 1}),
-            ("value", {"required_stage_ids": ["a"]}),
+            ("value", {"stage_ids": ["a"]}),
         ],
     )
     def test_invalid_is_422(self, as_, company, key, body):
@@ -106,7 +123,7 @@ class TestStandardUpdate:
     def test_foreign_stage_is_422(self, as_, company, other_stage):
         response = as_("owner").patch(
             standard_url(company, "value"),
-            {"required_stage_ids": [other_stage.pk]},
+            {"all_stages": False, "stage_ids": [other_stage.pk]},
             content_type=JSON,
         )
         assert response.status_code == 422
@@ -123,18 +140,33 @@ class TestCustomFieldRules:
                 "name": "Budget",
                 "field_type": "text",
                 "is_important": True,
-                "required_stage_ids": [stages[1].pk, stages[0].pk],
+                "is_required": True,
+                "all_stages": False,
+                "stage_ids": [stages[1].pk, stages[0].pk],
             },
             content_type=JSON,
         )
         assert response.status_code == 201
         body = response.json()
         assert body["is_important"] is True
-        assert body["required_stage_ids"] == sorted([stages[0].pk, stages[1].pk])
+        assert body["stage_ids"] == sorted([stages[0].pk, stages[1].pk])
         response = as_("admin").patch(
-            f"{base}/{body['id']}", {"required_stage_ids": [stages[1].pk]}, content_type=JSON
+            f"{base}/{body['id']}", {"stage_ids": [stages[1].pk]}, content_type=JSON
         )
-        assert response.json()["required_stage_ids"] == [stages[1].pk]
+        assert response.json()["stage_ids"] == [stages[1].pk]
+
+    def test_patch_validates_the_resulting_state(self, as_, company):
+        base = f"/api/companies/{company.pk}/custom-fields"
+        created = as_("owner").post(
+            base, {"entity": "deal", "name": "B", "field_type": "text"}, content_type=JSON
+        )
+        body = created.json()
+        assert (body["is_required"], body["all_stages"], body["stage_ids"]) == (False, True, [])
+        response = as_("owner").patch(
+            f"{base}/{body['id']}", {"all_stages": False}, content_type=JSON
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Pick at least one stage."
 
     def test_person_field_rejects_rules(self, as_, company, stages):
         response = as_("owner").post(
@@ -150,7 +182,11 @@ class TestDealMoveBlocked:
         from app.people import services as people_services
 
         services.update_standard_field(
-            actor=team["owner"], key="value", required_stage_ids=[stages[1].pk]
+            actor=team["owner"],
+            key="value",
+            is_required=True,
+            all_stages=False,
+            stage_ids=[stages[1].pk],
         )
         person = people_services.create_person(actor=team["owner"], name="Wagner Vinicius")
         client = as_("owner")

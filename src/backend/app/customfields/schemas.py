@@ -23,7 +23,9 @@ class FieldIn(Schema):
     name: FieldName
     field_type: FieldType
     is_important: bool = False
-    required_stage_ids: list[int] = Field(default_factory=list)
+    is_required: bool = False
+    all_stages: bool = True
+    stage_ids: list[int] = Field(default_factory=list)
     options: list[OptionLabel] = Field(default_factory=list)
     group_id: int | None = None
 
@@ -36,13 +38,16 @@ class FieldPatch(Schema):
 
     name: FieldName | None = None
     is_important: bool | None = None
-    required_stage_ids: list[int] | None = None
+    is_required: bool | None = None
+    all_stages: bool | None = None
+    stage_ids: list[int] | None = None
     options: list[OptionIn] | None = None
     group_id: int | None = None  # null ungroups
 
     @model_validator(mode="after")
     def _reject_null_for_required_fields(self) -> "FieldPatch":
-        for field in ("name", "is_important", "required_stage_ids", "options"):
+        nullable = ("name", "is_important", "is_required", "all_stages", "stage_ids", "options")
+        for field in nullable:
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null.")
         return self
@@ -66,7 +71,9 @@ class FieldOut(Schema):
     name: str
     field_type: FieldType
     is_important: bool
-    required_stage_ids: list[int]
+    is_required: bool
+    all_stages: bool
+    stage_ids: list[int]
     group_id: int | None
     position: int
     options: list[OptionOut]
@@ -74,22 +81,24 @@ class FieldOut(Schema):
     updated_at: datetime
 
     @staticmethod
-    def resolve_required_stage_ids(obj) -> list[int]:
-        return sorted(stage.pk for stage in obj.required_stages.all())
+    def resolve_stage_ids(obj) -> list[int]:
+        return sorted(stage.pk for stage in obj.stages.all())
 
 
 class StandardFieldPatch(Schema):
-    """Send only what changes (at least one); `required_stage_ids` replaces the set."""
+    """Send only what changes (at least one); `stage_ids` replaces the set."""
 
     model_config = ConfigDict(extra="forbid")
 
     is_important: bool | None = None
-    required_stage_ids: list[int] | None = None
+    is_required: bool | None = None
+    all_stages: bool | None = None
+    stage_ids: list[int] | None = None
 
     @model_validator(mode="after")
     def _at_least_one_not_null(self) -> "StandardFieldPatch":
         if not self.model_fields_set:
-            raise ValueError("Send is_important and/or required_stage_ids.")
+            raise ValueError("Send at least one setting.")
         for field in self.model_fields_set:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null.")
@@ -99,7 +108,9 @@ class StandardFieldPatch(Schema):
 class StandardFieldOut(Schema):
     key: StandardDealFieldKey
     is_important: bool
-    required_stage_ids: list[int]
+    is_required: bool
+    all_stages: bool
+    stage_ids: list[int]
 
 
 class FieldFilter(TenantFilter):
