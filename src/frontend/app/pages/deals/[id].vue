@@ -2,6 +2,28 @@
   <UDashboardPanel id="deal">
     <template #header>
       <UDashboardNavbar :title="data?.deal.name ?? 'Negócio'">
+        <template v-if="data" #title>
+          <UInput
+            v-if="editingName"
+            v-model="nameDraft"
+            autofocus
+            aria-label="Título do negócio"
+            class="w-full max-w-md"
+            @keydown.enter="saveName"
+            @keydown.esc="editingName = false"
+            @blur="saveName"
+          />
+          <button
+            v-else
+            type="button"
+            class="truncate rounded px-1 -mx-1 text-left hover:bg-elevated"
+            title="Clique para editar"
+            data-testid="deal-name"
+            @click="startNameEdit"
+          >
+            {{ data.deal.name }}
+          </button>
+        </template>
         <template #leading>
           <UButton
             icon="i-lucide-arrow-left"
@@ -543,6 +565,21 @@ async function toggleDone(activity: Activity) {
 }
 
 const saving = ref(false)
+const editingName = ref(false)
+const nameDraft = ref('')
+
+function startNameEdit() {
+  nameDraft.value = data.value?.deal.name ?? ''
+  editingName.value = true
+}
+
+// Enter saves and the blur that follows finds the edit already closed. A blank or unchanged title is dropped.
+async function saveName() {
+  if (!editingName.value) return
+  editingName.value = false
+  const name = nameDraft.value.trim()
+  if (name && name !== data.value?.deal.name) await patchDeal({ name }, 'Não foi possível renomear o negócio')
+}
 const lostOpen = ref(false)
 const pipelineOpen = ref(false)
 const requiredOpen = ref(false)
