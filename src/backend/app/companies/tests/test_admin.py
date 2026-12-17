@@ -4,7 +4,7 @@ from django.urls import reverse
 
 from app.common.tests.admin_helpers import inline_data, membership_rows
 from app.companies.admin import CompanyAdmin, MembershipAdmin
-from app.companies.models import Company, Membership, Role, default_deal_card
+from app.companies.models import Company, Membership, Role, default_deal_card, default_deal_sidebar
 from app.pipelines.models import Pipeline
 
 pytestmark = pytest.mark.django_db
@@ -234,6 +234,18 @@ class TestDealCardReadOnly:
         post_company(admin_client, company, [], initial=0, deal_card="{}")
         company.refresh_from_db()
         assert company.deal_card == default_deal_card()
+
+
+class TestDealSidebarReadOnly:
+    def test_is_read_only_on_the_change_page(self, admin_client, company):
+        response = admin_client.get(change_url(company))
+        assert "deal_sidebar" in response.context["adminform"].readonly_fields
+        assert 'name="deal_sidebar"' not in response.content.decode()
+
+    def test_post_cannot_change_it(self, admin_client, company):
+        post_company(admin_client, company, [], initial=0, deal_sidebar="{}")
+        company.refresh_from_db()
+        assert company.deal_sidebar == default_deal_sidebar()
 
 
 class TestMembershipLimits:

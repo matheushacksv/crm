@@ -5,7 +5,7 @@ import pytest
 
 from app.common.exceptions import NotAllowed, NotFound
 from app.companies import services
-from app.companies.models import Company, Membership, Role, default_deal_card
+from app.companies.models import Company, Membership, Role, default_deal_card, default_deal_sidebar
 from app.companies.schemas import CompanyOut
 from app.pipelines.models import Pipeline
 
@@ -121,3 +121,21 @@ class TestCompanyOutDealCard:
         out = CompanyOut.from_orm(team["owner"])
         assert out.deal_card.card == ["value"]
         assert out.deal_card.tooltip == default_deal_card()["tooltip"]
+
+
+class TestDealSidebar:
+    def test_admin_persists_the_layout(self, team, company):
+        layout = {"sections": ["deal"], "fields": {"deal": {"order": ["value"], "hidden": []}}}
+        services.update_company(actor=team["admin"], deal_sidebar=layout)
+        company.refresh_from_db()
+        assert company.deal_sidebar == layout
+
+    def test_member_is_not_allowed(self, team):
+        with pytest.raises(NotAllowed):
+            services.update_company(actor=team["member"], deal_sidebar={"sections": []})
+
+    def test_missing_key_falls_back_to_the_default(self, team, company):
+        company.deal_sidebar = {"sections": ["deal"]}
+        out = CompanyOut.from_orm(team["owner"])
+        assert out.deal_sidebar.sections == ["deal"]
+        assert out.deal_sidebar.fields == default_deal_sidebar()["fields"]
