@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney } from '~/utils/format'
+import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import DealPage from '~/pages/deals/[id].vue'
 
 const { request, toastAdd, route, navigate } = vi.hoisted(() => ({
@@ -807,5 +808,167 @@ describe('deal page activities', () => {
     await flushPromises()
 
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível atualizar a atividade', color: 'error' }))
+  })
+})
+
+describe('deal page layout (⋯ menu)', () => {
+  const COMPANY = { id: 'c1', name: 'Acme', role: 'owner' as const }
+  const titles = (wrapper: Awaited<ReturnType<typeof mountDeal>>) =>
+    wrapper.find('[data-testid="deal-card"]').findAll('h3').map(h => h.text().replace(/\s+/g, ' '))
+  const card = (wrapper: Awaited<ReturnType<typeof mountDeal>>) => wrapper.find('[data-testid="deal-card"]')
+  type Item = { label: string, disabled?: boolean, to?: string, onSelect?: () => void }
+  const menu = (wrapper: Awaited<ReturnType<typeof mountDeal>>, index: number) =>
+    (wrapper.findAllComponents(UDropdownMenu)[index]!.props('items') as Item[][]).flat()
+
+  // The company PATCH answers with the company, as the API does.
+  function mockLayoutApi() {
+    const patch = vi.fn((url: string, opts: { body: Record<string, unknown> }) =>
+      url === '/companies/c1' ? { ...COMPANY, ...opts.body } : { ...DEAL, ...opts.body })
+    mockApi(patch)
+    return patch
+  }
+
+  beforeEach(() => {
+    request.mockReset()
+    toastAdd.mockReset()
+    clearNuxtData()
+    ACTIVITIES = []
+    STAGE_HISTORY = []
+    FIELDS = []
+    GROUPS = []
+    STANDARD = standardRules()
+    useCompany().company.value = { ...COMPANY }
+  })
+
+  it('shows ⋯ on every section but Destaque, for owners and admins only', async () => {
+    STANDARD = standardRules(['owner'])
+    mockLayoutApi()
+    const wrapper = await mountDeal()
+
+    expect(titles(wrapper)).toEqual(['Destaque', 'Negócio', 'Detalhes', 'Pessoa', 'Empresa'])
+    expect(card(wrapper).findAll('[data-testid="section-menu"]')).toHaveLength(4)
+    expect(wrapper.find('[data-testid="highlight"] [data-testid="section-menu"]').exists()).toBe(false)
+    expect(menu(wrapper, 0).map(i => i.label)).toEqual(['Mover para cima', 'Mover para baixo', 'Organizar campos', 'Gerenciar campos'])
+    expect(menu(wrapper, 0).find(i => i.label === 'Gerenciar campos')!.to).toBe('/settings/fields')
+    wrapper.unmount()
+
+    useCompany().company.value = { ...COMPANY, role: 'admin' }
+    expect(card(await mountDeal()).findAll('[data-testid="section-menu"]')).toHaveLength(4)
+  })
+
+  it('has no ⋯ for members', async () => {
+    useCompany().company.value = { ...COMPANY, role: 'member' }
+    mockLayoutApi()
+
+    const wrapper = await mountDeal()
+
+    expect(wrapper.find('[data-testid="section-menu"]').exists()).toBe(false)
+  })
+
+  it('moves a section up or down and saves the whole order, disabled at the ends', async () => {
+    const patch = mockLayoutApi()
+    const wrapper = await mountDeal()
+    expect(menu(wrapper, 0).slice(0, 2).map(i => i.disabled)).toEqual([true, false])
+    expect(menu(wrapper, 3).slice(0, 2).map(i => i.disabled)).toEqual([false, true])
+
+    menu(wrapper, 3).find(i => i.label === 'Mover para cima')!.onSelect!()
+    await flushPromises()
+
+    expect(patch).toHaveBeenCalledWith('/companies/c1', {
+      method: 'PATCH',
+      body: { deal_sidebar: { sections: ['deal', 'details', 'corporation', 'person'], fields: {} } }
+    })
+    expect(titles(wrapper)).toEqual(['Negócio', 'Detalhes', 'Empresa', 'Pessoa'])
+
+    menu(wrapper, 0).find(i => i.label === 'Mover para baixo')!.onSelect!()
+    await flushPromises()
+    expect(titles(wrapper)).toEqual(['Detalhes', 'Negócio', 'Empresa', 'Pessoa'])
+  })
+
+  it('does not reload the deal when the layout is saved', async () => {
+    mockLayoutApi()
+    const wrapper = await mountDeal()
+    request.mockClear()
+
+    menu(wrapper, 0).find(i => i.label === 'Mover para baixo')!.onSelect!()
+    await flushPromises()
+
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('toasts when saving the layout fails and keeps the order', async () => {
+    mockLayoutApi()
+    const wrapper = await mountDeal()
+    request.mockRejectedValueOnce(new Error('boom'))
+
+    menu(wrapper, 3).find(i => i.label === 'Mover para cima')!.onSelect!()
+    await flushPromises()
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível salvar o layout', color: 'error' }))
+    expect(titles(wrapper)).toEqual(['Negócio', 'Detalhes', 'Pessoa', 'Empresa'])
+  })
+
+  it('applies the stored section order; unlisted sections follow in default order and unknown keys are ignored', async () => {
+    FIELDS = [field(1, 'deal', 'a', 'Solta'), field(2, 'deal', 'b', 'Do grupo', { group_id: 1 })]
+    GROUPS = [{ id: 1, entity: 'deal', name: 'Grupo', position: 0 }]
+    useCompany().company.value = { ...COMPANY, deal_sidebar: { sections: ['corporation', 'group:99', 'group:1', 'ghost'], fields: {} } }
+    mockLayoutApi()
+
+    const wrapper = await mountDeal()
+
+    expect(titles(wrapper)).toEqual(['Empresa', 'Grupo0/1', 'Negócio', 'Detalhes', 'Pessoa'])
+  })
+
+  it('applies the stored field order and hides hidden fields, even with the empty fields filter', async () => {
+    FIELDS = [field(1, 'deal', 'a', 'Primeiro campo'), field(2, 'deal', 'b', 'Segundo campo')]
+    useCompany().company.value = {
+      ...COMPANY,
+      deal_sidebar: {
+        sections: [],
+        fields: {
+          deal: { order: ['owner', 'ghost', 'value'], hidden: ['tags', 'created_at', 'status'] },
+          person: { order: ['emails'], hidden: ['cpf'] },
+          details: { order: ['b', 'a'], hidden: [] }
+        }
+      }
+    }
+    mockApi(undefined, { ...DEAL, custom_fields: { a: 'x', b: 'y' } })
+
+    const wrapper = await mountDeal()
+    const labels = (testid: string) => wrapper.find(`[data-testid="${testid}"]`).findAll('dt').map(dt => dt.text())
+
+    expect(labels('deal-details')).toEqual(['Responsável', 'Valor', 'Pessoa', 'Empresa', 'Etapa'])
+    expect(labels('deal-person').slice(0, 2)).toEqual(['E-mails', 'Nome'])
+    expect(labels('deal-person')).not.toContain('CPF')
+    const details = card(wrapper).findAll('section').find(s => s.text().startsWith('Detalhes'))!
+    expect(details.findAll('dt').map(dt => dt.text())).toEqual(['Segundo campo', 'Primeiro campo'])
+
+    for (const toggle of wrapper.findAll('[data-testid="fields-toggle-empty"]')) await toggle.trigger('click')
+    expect(labels('deal-details')).not.toContain('Etiquetas')
+    expect(labels('deal-details')).not.toContain('Criado em')
+    expect(labels('deal-person')).not.toContain('CPF')
+  })
+
+  it('still shows a hidden important field in Destaque', async () => {
+    STANDARD = standardRules(['owner'])
+    useCompany().company.value = { ...COMPANY, deal_sidebar: { sections: [], fields: { deal: { order: [], hidden: ['owner'] } } } }
+    mockLayoutApi()
+
+    const wrapper = await mountDeal()
+
+    expect(wrapper.find('[data-testid="highlight"]').text()).toContain('Responsável')
+    expect(wrapper.find('[data-testid="deal-details"]').text()).not.toContain('Responsável')
+  })
+
+  it('opens the field organizer from the menu', async () => {
+    mockLayoutApi()
+    const wrapper = await mountDeal()
+
+    menu(wrapper, 2).find(i => i.label === 'Organizar campos')!.onSelect!()
+    await flushPromises()
+
+    const modals = wrapper.findAllComponents({ name: 'DealSidebarFieldsModal' })
+    expect(modals.map(m => m.props('open'))).toEqual([false, false, true, false])
+    expect(modals[2]!.props('section')).toBe('person')
   })
 })

@@ -1,4 +1,5 @@
 import type { DealCardLayout } from '~/utils/dealCard'
+import type { DealSidebarLayout } from '~/utils/dealSidebar'
 
 export type Role = 'owner' | 'admin' | 'member'
 
@@ -7,6 +8,7 @@ export interface Company {
   name: string
   role: Role
   deal_card?: DealCardLayout // optional: test fixtures and older API responses leave it out
+  deal_sidebar?: DealSidebarLayout
 }
 
 export interface Page<T> {

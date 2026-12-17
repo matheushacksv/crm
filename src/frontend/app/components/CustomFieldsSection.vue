@@ -3,6 +3,8 @@
   <SidebarSection
     v-model:show-empty="showEmpty"
     :title="title"
+    :section-key="sectionKey"
+    :fields="sorted.map(f => ({ key: f.key, label: f.name }))"
     :bare="bare"
     :count="counter ? `${filledCount}/${fields.length}` : undefined"
     :editing="editingAll"
@@ -56,6 +58,8 @@ const props = defineProps<{
   values: Record<string, unknown>
   /** URL of the record, PATCHed with `{custom_fields}`. */
   endpoint: string
+  /** Key of the section in the deal page layout (`details`, `group:{id}`): its order and hidden fields apply, and it gets the ⋯ menu. */
+  sectionKey?: string
   /** Shows "filled/total" next to the title. */
   counter?: boolean
   /** Embedded in another section: just the rows, all of them (empty ones too). */
@@ -68,6 +72,7 @@ const emit = defineEmits<{ saved: [] }>()
 
 const api = useApi()
 const { company } = useCompany()
+const { layout } = useDealSidebar()
 
 const showEmpty = ref(false)
 const editingAll = ref(false)
@@ -96,8 +101,8 @@ const filled = (field: CustomField) => !isEmptyValue(props.values[field.key])
 const filledCount = computed(() => props.fields.filter(filled).length)
 
 // What is visible: everything while editing all or with the filter on, else the filled ones (and the one being edited).
-const visible = computed(() => [...props.fields]
-  .sort((a, b) => a.position - b.position)
+const sorted = computed(() => [...props.fields].sort((a, b) => a.position - b.position))
+const visible = computed(() => (props.sectionKey ? arrangeRows(sorted.value, layout.value, props.sectionKey) : sorted.value)
   .filter(f => editingAll.value || showEmpty.value || props.bare || filled(f) || editingKey.value === f.key))
 
 const emptyToNull = (value: unknown) => (isEmptyValue(value) ? null : value)

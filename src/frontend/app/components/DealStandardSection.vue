@@ -3,6 +3,8 @@
   <SidebarSection
     v-model:show-empty="showEmpty"
     title="Negócio"
+    :section-key="keys ? undefined : 'deal'"
+    :fields="ROWS"
     :bare="!!keys"
     :editing="mode === 'all'"
     :saving="saving"
@@ -12,16 +14,15 @@
     @save="saveAll"
   >
     <dl>
+      <template v-for="row in shownRows" :key="row.key">
       <SidebarRow
-        v-for="row in editableRows"
-        :key="row.key"
         :label="row.label"
         :stacked="row.key === 'tags'"
-        :editing="mode === 'all'"
+        :editing="row.editable && mode === 'all'"
         :editing-one="mode === row.key"
         :saving="saving"
-        :required-for="requiredKeys?.includes(row.key) ? requiredFor : undefined"
-        editable
+        :required-for="requiredKeys?.some(k => k === row.key) ? requiredFor : undefined"
+        :editable="row.editable"
         @edit="startEdit(row.key)"
         @save="saveOne(row.key)"
         @cancel="mode = null"
@@ -37,6 +38,15 @@
         </NuxtLink>
         <template v-else-if="row.key === 'owner'">
           {{ deal.owner_name }}
+        </template>
+        <template v-else-if="row.key === 'stage'">
+          {{ pipelineName }} · {{ stageName }}
+        </template>
+        <template v-else-if="row.key === 'status'">
+          {{ STATUS_LABELS[deal.status] }}
+        </template>
+        <template v-else-if="row.key === 'created_at'">
+          {{ formatDate(deal.created_at) }}
         </template>
         <TagChips v-else :tags="deal.tags" />
 
@@ -76,22 +86,15 @@
           </p>
         </template>
       </SidebarRow>
-
-      <SidebarRow v-if="!keys" label="Etapa">
-        {{ pipelineName }} · {{ stageName }}
-      </SidebarRow>
-      <SidebarRow v-if="!keys" label="Status">
-        {{ STATUS_LABELS[deal.status] }}
-      </SidebarRow>
-      <SidebarRow v-if="!keys && deal.status === 'lost' && deal.lost_reason" label="Motivo da perda">
-        {{ deal.lost_reason }}
-      </SidebarRow>
-      <SidebarRow v-if="!keys && deal.status === 'lost' && deal.lost_note" label="Observação da perda">
-        {{ deal.lost_note }}
-      </SidebarRow>
-      <SidebarRow v-if="!keys" label="Criado em">
-        {{ formatDate(deal.created_at) }}
-      </SidebarRow>
+      <template v-if="row.key === 'status' && deal.status === 'lost'">
+        <SidebarRow v-if="deal.lost_reason" label="Motivo da perda">
+          {{ deal.lost_reason }}
+        </SidebarRow>
+        <SidebarRow v-if="deal.lost_note" label="Observação da perda">
+          {{ deal.lost_note }}
+        </SidebarRow>
+      </template>
+      </template>
     </dl>
   </SidebarSection>
 </template>
@@ -100,7 +103,7 @@
 import type { ContactPick } from './ContactPicker.vue'
 import type { StandardKey } from '~/utils/customFields'
 
-type Key = 'value' | 'person' | 'corporation' | 'owner' | 'tags'
+type Key = 'value' | 'person' | 'corporation' | 'owner' | 'tags' | 'stage' | 'status' | 'created_at'
 
 interface Deal {
   id: number
@@ -119,12 +122,16 @@ interface Deal {
 }
 
 const STATUS_LABELS = { open: 'Aberto', won: 'Ganho', lost: 'Perdido' }
-const ROWS: { key: Key, label: string }[] = [
-  { key: 'value', label: 'Valor' },
-  { key: 'person', label: 'Pessoa' },
-  { key: 'corporation', label: 'Empresa' },
-  { key: 'owner', label: 'Responsável' },
-  { key: 'tags', label: 'Etiquetas' }
+// The last three are read-only.
+const ROWS: { key: Key, label: string, editable: boolean }[] = [
+  { key: 'value', label: 'Valor', editable: true },
+  { key: 'person', label: 'Pessoa', editable: true },
+  { key: 'corporation', label: 'Empresa', editable: true },
+  { key: 'owner', label: 'Responsável', editable: true },
+  { key: 'tags', label: 'Etiquetas', editable: true },
+  { key: 'stage', label: 'Etapa', editable: false },
+  { key: 'status', label: 'Status', editable: false },
+  { key: 'created_at', label: 'Criado em', editable: false }
 ]
 
 const props = defineProps<{
@@ -143,6 +150,7 @@ const emit = defineEmits<{ saved: [] }>()
 
 const api = useApi()
 const { company } = useCompany()
+const { layout } = useDealSidebar()
 
 const showEmpty = ref(false)
 // 'all' edits every editable row; a key edits just that row.
@@ -172,9 +180,15 @@ const filled: Record<Key, () => boolean> = {
   person: () => !!props.deal.person_id,
   corporation: () => !!props.deal.corporation_id,
   owner: () => !!props.deal.owner_id,
-  tags: () => props.deal.tags.length > 0
+  tags: () => props.deal.tags.length > 0,
+  stage: () => true,
+  status: () => true,
+  created_at: () => true
 }
-const editableRows = computed(() => ROWS.filter(r => props.keys ? props.keys.includes(r.key) : mode.value === 'all' || showEmpty.value || mode.value === r.key || filled[r.key]()))
+// Embedded (Destaque): just its rows, as is. Otherwise the layout's order and hidden rows apply.
+const shownRows = computed(() => props.keys
+  ? ROWS.filter(r => props.keys!.includes(r.key as StandardKey))
+  : arrangeRows(ROWS, layout.value, 'deal').filter(r => mode.value === 'all' || showEmpty.value || mode.value === r.key || filled[r.key]()))
 
 function startEdit(next: 'all' | Key) {
   Object.assign(draft, draftFrom(props.deal))
@@ -229,6 +243,6 @@ async function save(keys: Key[]) {
   }
 }
 
-const saveAll = () => save(ROWS.map(r => r.key))
+const saveAll = () => save(ROWS.filter(r => r.editable).map(r => r.key))
 const saveOne = (key: Key) => save([key])
 </script>

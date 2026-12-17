@@ -3,6 +3,8 @@
   <SidebarSection
     v-model:show-empty="showEmpty"
     title="Empresa"
+    section-key="corporation"
+    :fields="ROWS"
     :editing="mode === 'all'"
     :saving="saving"
     :error="error"
@@ -105,6 +107,7 @@ const emit = defineEmits<{ saved: [] }>()
 
 const api = useApi()
 const { company } = useCompany()
+const { layout } = useDealSidebar()
 
 const showEmpty = ref(false)
 // 'all' edits every row; a key edits just that row.
@@ -139,7 +142,7 @@ const filled: Record<Key, () => boolean> = {
   owner: () => !!c().owner_id,
   tags: () => c().tags.length > 0
 }
-const visibleRows = computed(() => ROWS.filter(r => mode.value === 'all' || showEmpty.value || mode.value === r.key || filled[r.key]()))
+const visibleRows = computed(() => arrangeRows(ROWS, layout.value, 'corporation').filter(r => mode.value === 'all' || showEmpty.value || mode.value === r.key || filled[r.key]()))
 
 function startEdit(next: 'all' | Key) {
   Object.assign(draft, draftFrom(props.corporation))

@@ -157,25 +157,39 @@
                     @saved="refresh()"
                   />
                 </SidebarSection>
-                <DealStandardSection
-                  :deal="data.deal"
-                  :pipeline-name="data.pipeline.name"
-                  :stage-name="stageName"
-                  :edit-value="editValue"
-                  data-testid="deal-details"
-                  @saved="refresh()"
-                />
-                <CustomFieldsSections
-                  title="Detalhes"
-                  :fields="dealFields"
-                  :groups="data.deal_groups"
-                  :values="data.deal.custom_fields"
-                  :endpoint="`${baseUrl}/deals/${dealId}`"
-                  always-ungrouped
-                  @saved="refresh()"
-                />
-                <PersonSection v-if="data.person" :person="data.person" data-testid="deal-person" @saved="refresh()" />
-                <CorporationSection v-if="data.corporation" :corporation="data.corporation" data-testid="deal-corporation" @saved="refresh()" />
+                <template v-for="key in sectionKeys" :key="key">
+                  <DealStandardSection
+                    v-if="key === 'deal'"
+                    :deal="data.deal"
+                    :pipeline-name="data.pipeline.name"
+                    :stage-name="stageName"
+                    :edit-value="editValue"
+                    data-testid="deal-details"
+                    @saved="refresh()"
+                  />
+                  <CustomFieldsSection
+                    v-else-if="key === 'details'"
+                    :section-key="key"
+                    title="Detalhes"
+                    :fields="sections[key]!.fields"
+                    :values="data.deal.custom_fields"
+                    :endpoint="`${baseUrl}/deals/${dealId}`"
+                    @saved="refresh()"
+                  />
+                  <CustomFieldsSection
+                    v-else-if="key.startsWith('group:')"
+                    :section-key="key"
+                    :title="sections[key]!.name"
+                    :fields="sections[key]!.fields"
+                    :values="data.deal.custom_fields"
+                    :endpoint="`${baseUrl}/deals/${dealId}`"
+                    counter
+                    data-testid="fields-group"
+                    @saved="refresh()"
+                  />
+                  <PersonSection v-else-if="key === 'person' && data.person" :person="data.person" data-testid="deal-person" @saved="refresh()" />
+                  <CorporationSection v-else-if="key === 'corporation' && data.corporation" :corporation="data.corporation" data-testid="deal-corporation" @saved="refresh()" />
+                </template>
               </div>
             </UCard>
 
@@ -345,6 +359,9 @@ const api = useApi()
 const toast = useToast()
 const reminders = useReminders()
 const { company } = useCompany()
+const { layout } = useDealSidebar()
+// Watched by id: saving the layout replaces the company object, which must not reload the deal.
+const companyId = computed(() => company.value?.id)
 
 const dealId = computed(() => String(route.params.id))
 
@@ -376,13 +393,30 @@ const { data, status, error, refresh } = await useAsyncData(
       corporation
     }
   },
-  { watch: [company] }
+  { watch: [companyId] }
 )
 
 const baseUrl = computed(() => `/companies/${company.value?.id}`)
 
 // A custom deal field appears only in its stages.
 const dealFields = computed(() => data.value?.deal_fields.filter(f => f.all_stages || f.stage_ids.includes(data.value!.deal.stage_id)) ?? [])
+
+// The movable sections that exist for this deal, by key, in default order: Negócio, Detalhes (the ungrouped fields, always
+// there as the "no custom fields" hint), one per field group with fields, Pessoa and Empresa.
+const sections = computed(() => {
+  const ungrouped = dealFields.value.filter(f => f.group_id === null)
+  const found: Record<string, { name: string, fields: CustomField[] }> = {}
+  if (ungrouped.length || !dealFields.value.length) found.details = { name: 'Detalhes', fields: ungrouped }
+  for (const group of groupedFields(dealFields.value, data.value?.deal_groups ?? [])) found[`group:${group.id}`] = group
+  return found
+})
+
+// The company's saved order applies; sections it doesn't list come after the listed ones, in default order.
+const sectionKeys = computed(() => applyOrder(
+  ['deal', ...Object.keys(sections.value), ...(data.value?.person ? ['person'] : []), ...(data.value?.corporation ? ['corporation'] : [])],
+  layout.value.sections
+))
+provide(DEAL_SECTIONS, sectionKeys)
 
 // Destaque: the important fields, then the ones required to enter the next stage (as a blank deal would miss them).
 // Unlike the sections below, the custom fields of the next stage count even if they don't show in this one yet.
@@ -426,7 +460,7 @@ const { data: stageHistory, refresh: refreshStages } = useAsyncData(
   async () => company.value
     ? await api.request<StageEntry[]>(`/companies/${company.value.id}/deals/${dealId.value}/stage-history`)
     : [],
-  { watch: [company], default: () => [] }
+  { watch: [companyId], default: () => [] }
 )
 // Days in each stage the deal went through, frozen once it's won or lost; computed on load, so it doesn't tick.
 const daysIn = computed(() => {
@@ -454,7 +488,7 @@ const { data: activities, refresh: refreshActivities } = useAsyncData(
     ])
     return { open: open.results, pinned: pinned.results, history: done.results, historyCount: done.count, historyPage: 1 }
   },
-  { watch: [company], default: () => ({ open: [], pinned: [], history: [], historyCount: 0, historyPage: 0 }) }
+  { watch: [companyId], default: () => ({ open: [], pinned: [], history: [], historyCount: 0, historyPage: 0 }) }
 )
 
 const loadingMore = ref(false)

@@ -196,3 +196,11 @@ export function missingRequired(deal: RequiredCheckDeal, stageId: number, fields
       .sort((a, b) => a.position - b.position)
   }
 }
+
+/** The groups (by position) with their fields, leaving out the empty ones. */
+export function groupedFields(fields: CustomField[], groups: FieldGroup[]) {
+  return [...groups]
+    .sort((a, b) => a.position - b.position)
+    .map(group => ({ ...group, fields: fields.filter(f => f.group_id === group.id) }))
+    .filter(group => group.fields.length)
+}
