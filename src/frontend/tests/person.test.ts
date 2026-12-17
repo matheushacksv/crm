@@ -19,7 +19,8 @@ const PERSON = {
   tags: [{ id: 1, name: 'VIP', color: '#FF0000' }],
   phones: [{ number: '+5511987654321', type: 'mobile', is_primary: true }],
   emails: [{ email: 'marina@acme.com', type: 'work', is_primary: true }],
-  created_at: '2026-12-03T15:00:00Z'
+  created_at: '2026-12-03T15:00:00Z',
+  custom_fields: { role: 'Diretora' }
 }
 
 function activity(id: number, subject: string, done: boolean) {
@@ -45,11 +46,15 @@ function page(results: unknown[]) {
   return { count: results.length, next: null, previous: null, results }
 }
 
-function serve({ activities = [activity(1, 'Ligar', false), activity(2, 'Enviar proposta', true)], deals = DEALS } = {}) {
+const ROLE = { id: 1, entity: 'person', key: 'role', name: 'Cargo', field_type: 'text', position: 0, group_id: null, options: [] }
+
+function serve({ activities = [activity(1, 'Ligar', false), activity(2, 'Enviar proposta', true)], deals = DEALS, fields = [ROLE] as unknown[] } = {}) {
   request.mockImplementation(async (url: string) => {
     if (url === '/companies/c1/people/7') return PERSON
     if (url === '/companies/c1/activities') return page(activities)
     if (url === '/companies/c1/deals') return page(deals)
+    if (url === '/companies/c1/custom-fields') return page(fields)
+    if (url === '/companies/c1/custom-field-groups') return page([])
     throw new Error(`unexpected ${url}`)
   })
 }
@@ -168,6 +173,20 @@ describe('person page', () => {
     modal().vm.$emit('saved')
     await flushPromises()
     expect(request).toHaveBeenCalledWith('/companies/c1/people/7')
+  })
+
+  it('shows the custom fields card only when the person has fields', async () => {
+    serve()
+    await mountPage()
+    expect(request).toHaveBeenCalledWith('/companies/c1/custom-fields', { query: { entity: 'person', page_size: 100 } })
+    expect(document.body.textContent).toContain('Diretora')
+    mounted?.unmount()
+    document.body.innerHTML = ''
+    clearNuxtData('person-7')
+
+    serve({ fields: [] })
+    await mountPage()
+    expect(document.body.textContent).not.toContain('Detalhes')
   })
 
   it('shows the API error', async () => {
