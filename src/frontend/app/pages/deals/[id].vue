@@ -125,32 +125,38 @@
 
         <div class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
           <div class="space-y-4">
-            <UCard v-if="important.length" data-testid="important-fields">
-              <template #header>
-                <h3 class="flex items-center gap-1 text-sm font-semibold text-highlighted">
-                  <UIcon name="i-lucide-star" class="size-4 shrink-0 text-primary" />
-                  Importante
-                </h3>
-              </template>
-              <dl class="space-y-3">
-                <div v-for="row in important" :key="row.label" data-testid="important-row">
-                  <dt class="text-xs text-muted">
-                    {{ row.label }}
-                  </dt>
-                  <dd class="break-words text-sm text-highlighted">
-                    <NuxtLink v-if="row.to" :to="row.to" class="text-primary hover:underline">
-                      {{ row.value }}
-                    </NuxtLink>
-                    <template v-else>
-                      {{ row.value }}
-                    </template>
-                  </dd>
-                </div>
-              </dl>
-            </UCard>
-
             <UCard :ui="{ body: 'p-0 sm:p-0' }" data-testid="deal-card">
               <div class="divide-y divide-default">
+                <SidebarSection
+                  v-if="highlight"
+                  title="Destaque"
+                  highlight
+                  :can-filter="false"
+                  :can-edit="false"
+                  data-testid="highlight"
+                >
+                  <DealStandardSection
+                    v-if="highlight.standard.length"
+                    :deal="data.deal"
+                    :pipeline-name="data.pipeline.name"
+                    :stage-name="stageName"
+                    :keys="highlight.standard"
+                    :required-keys="highlight.requiredStandard"
+                    :required-for="highlight.nextStage"
+                    @saved="refresh()"
+                  />
+                  <CustomFieldsSection
+                    v-if="highlight.custom.length"
+                    title="Destaque"
+                    bare
+                    :fields="highlight.custom"
+                    :values="data.deal.custom_fields"
+                    :endpoint="`${baseUrl}/deals/${dealId}`"
+                    :required-keys="highlight.requiredCustom"
+                    :required-for="highlight.nextStage"
+                    @saved="refresh()"
+                  />
+                </SidebarSection>
                 <DealStandardSection
                   :deal="data.deal"
                   :pipeline-name="data.pipeline.name"
@@ -360,15 +366,10 @@ const { data, status, error, refresh } = await useAsyncData(
       api.request<StandardRule[]>(`${base}/custom-fields/standard`),
       linked<DealPerson>('people', deal.person_id), linked<DealCorporation>('corporations', deal.corporation_id)
     ])
-    // Member names only when the Importante card shows a user field (the cards load their own).
-    const members = dealFields.results.some(f => f.is_important && f.field_type === 'user')
-      ? (await api.request<Page<{ user_id: number, email: string, name: string | null }>>(`${base}/members`, { query: { page_size: 100 } })).results
-      : []
     return {
       deal,
       pipeline,
       standard,
-      member_names: Object.fromEntries(members.map(m => [m.user_id, m.name || m.email])) as Record<number, string>,
       deal_fields: dealFields.results,
       deal_groups: dealGroups.results,
       person,
@@ -383,21 +384,26 @@ const baseUrl = computed(() => `/companies/${company.value?.id}`)
 // A custom deal field appears only in its stages.
 const dealFields = computed(() => data.value?.deal_fields.filter(f => f.all_stages || f.stage_ids.includes(data.value!.deal.stage_id)) ?? [])
 
-// Important fields, empty ones too: the standard ones by their rule, then the custom ones of this stage.
-const important = computed((): { label: string, value: string, to?: string }[] => {
-  if (!data.value) return []
-  const { deal, standard } = data.value
-  const standardRows = {
-    value: { label: 'Valor', value: formatMoney(deal.value) },
-    person: { label: 'Pessoa', value: deal.person_name || '—', to: deal.person_id ? `/people/${deal.person_id}` : undefined },
-    corporation: { label: 'Empresa', value: deal.corporation_name || '—', to: deal.corporation_id ? `/corporations/${deal.corporation_id}` : undefined },
-    owner: { label: 'Responsável', value: deal.owner_name || '—' },
-    tags: { label: 'Etiquetas', value: deal.tags.map(t => t.name).join(', ') || '—' }
+// Destaque: the important fields, then the ones required to enter the next stage (as a blank deal would miss them).
+// Unlike the sections below, the custom fields of the next stage count even if they don't show in this one yet.
+const highlight = computed(() => {
+  if (!data.value) return null
+  const { deal, pipeline, standard, deal_fields: allFields } = data.value
+  const current = pipeline.stages.find(s => s.id === deal.stage_id)
+  const next = pipeline.stages.filter(s => s.position > (current?.position ?? 0)).sort((a, b) => a.position - b.position)[0]
+  const needed = next ? missingRequired(BLANK_DEAL, next.id, allFields, standard) : { standard: [], custom: [] }
+  const important = new Set(standard.filter(r => r.is_important).map(r => r.key))
+  const standardKeys = STANDARD_ORDER.filter(key => important.has(key) || needed.standard.includes(key))
+  const custom = [...dealFields.value.filter(f => f.is_important), ...needed.custom]
+  const fields = custom.filter((f, i) => custom.indexOf(f) === i)
+  if (!standardKeys.length && !fields.length) return null
+  return {
+    standard: standardKeys,
+    custom: fields,
+    requiredStandard: needed.standard,
+    requiredCustom: needed.custom.map(f => f.key),
+    nextStage: next?.name
   }
-  return [
-    ...standard.filter(r => r.is_important).map(r => standardRows[r.key]),
-    ...dealFields.value.filter(f => f.is_important).map(f => ({ label: f.name, value: formatFieldValue(f, deal.custom_fields[f.key], id => data.value?.member_names[id]) }))
-  ]
 })
 
 // The funnel's hover summary links its value here as ?edit=value; dropped once used so a reload doesn't reopen it.

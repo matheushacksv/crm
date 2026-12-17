@@ -448,39 +448,77 @@ describe('deal page', () => {
     const sectionTitles = (wrapper: Awaited<ReturnType<typeof mountDeal>>) =>
       wrapper.find('[data-testid="deal-card"]').findAll('h3').map(h => h.text().replace(/\s+/g, ' '))
 
-    it('shows important standard and custom fields on top, and keeps them below', async () => {
+    const highlight = (wrapper: Awaited<ReturnType<typeof mountDeal>>) => wrapper.find('[data-testid="highlight"]')
+    const rowTexts = (wrapper: Awaited<ReturnType<typeof mountDeal>>) => highlight(wrapper).findAll('[data-testid="field-row"]').map(r => r.text())
+    const requiredStandard = (required: string[], stageIds: number[], important: string[] = []) =>
+      standardRules(important).map(r => (required.includes(r.key) ? { ...r, is_required: true, all_stages: false, stage_ids: stageIds } : r))
+
+    it('opens the deal card with Destaque: important fields, empty ones too, also kept below', async () => {
       STANDARD = standardRules(['value', 'person', 'tags'])
       FIELDS = [field(1, 'deal', 'origin', 'Origem', { is_important: true }), field(2, 'deal', 'note', 'Nota', { is_important: true })]
       mockApi(undefined, { ...DEAL, custom_fields: { origin: 'Indicação' } })
 
       const wrapper = await mountDeal()
 
-      const card = wrapper.find('[data-testid="important-fields"]')
-      expect(card.text()).toContain('Importante')
-      expect(card.findAll('[data-testid="important-row"]').map(r => r.text())).toEqual([
-        `Valor${formatMoney('15000.00')}`, 'PessoaAna Lima', 'EtiquetasQuente', 'OrigemIndicação', 'Nota—'
-      ])
-      expect(card.find('a').attributes('href')).toBe('/people/3')
+      expect(sectionTitles(wrapper)[0]).toBe('Destaque')
+      expect(rowTexts(wrapper)).toEqual([`Valor${formatMoney('15000.00')}`, 'PessoaAna Lima', 'Etiquetas Quente', 'OrigemIndicação', 'Nota—'])
+      expect(highlight(wrapper).find('[data-testid="fields-toggle-empty"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="deal-details"]').text()).toContain(formatMoney('15000.00'))
-      expect(wrapper.find('[data-testid="deal-card"]').text()).toContain('Indicação')
+      expect(wrapper.find('[data-testid="deal-card"]').text().match(/Indicação/g)).toHaveLength(2)
+      expect(wrapper.find('[data-testid="important-fields"]').exists()).toBe(false)
     })
 
-    it('names the member of an important user field', async () => {
-      FIELDS = [field(1, 'deal', 'closer', 'Closer', { is_important: true, field_type: 'user' })]
-      mockApi(undefined, { ...DEAL, custom_fields: { closer: 2 } })
+    it('adds the fields required to enter the next stage, marked, without repeating the important ones', async () => {
+      STANDARD = requiredStandard(['owner', 'value'], [3], ['value'])
+      FIELDS = [
+        field(1, 'deal', 'origin', 'Origem', { is_important: true }),
+        field(2, 'deal', 'budget', 'Orçamento', { is_required: true, all_stages: false, stage_ids: [3] }),
+        field(3, 'deal', 'later', 'Só no fechamento', { is_required: true, all_stages: false, stage_ids: [3] }),
+        field(4, 'deal', 'other', 'Outra etapa', { is_required: true, all_stages: false, stage_ids: [1] })
+      ]
+      mockApi(undefined, { ...DEAL, value: '0.00', owner_id: null, owner_name: null, custom_fields: { budget: 'x' } })
 
       const wrapper = await mountDeal()
 
-      expect(wrapper.find('[data-testid="important-fields"]').text()).toContain('CloserBia')
+      expect(rowTexts(wrapper)).toEqual([`Valor *${formatMoney('0.00')}`, 'Responsável *', 'Origem—', 'Orçamento *x', 'Só no fechamento *—'])
+      const mark = highlight(wrapper).find('[data-testid="required-mark"]')
+      expect(mark.attributes('title')).toBe('Obrigatório para entrar em Fechamento')
+      expect(highlight(wrapper).findAll('[data-testid="required-mark"]')).toHaveLength(4)
     })
 
-    it('has no important card when nothing is important', async () => {
+    it('shows nothing from the next stage when the deal is in the last one', async () => {
+      STANDARD = requiredStandard(['owner'], [3], ['tags'])
+      FIELDS = [field(1, 'deal', 'budget', 'Orçamento', { is_required: true, all_stages: false, stage_ids: [3] })]
+      mockApi(undefined, { ...DEAL, stage_id: 3 })
+
+      const wrapper = await mountDeal()
+
+      expect(rowTexts(wrapper)).toEqual(['Etiquetas Quente'])
+    })
+
+    it('has no Destaque when nothing is important or required next', async () => {
       FIELDS = [field(1, 'deal', 'origin', 'Origem')]
       mockApi()
 
       const wrapper = await mountDeal()
 
-      expect(wrapper.find('[data-testid="important-fields"]').exists()).toBe(false)
+      expect(highlight(wrapper).exists()).toBe(false)
+    })
+
+    it('edits a Destaque row in place and reloads', async () => {
+      FIELDS = [field(1, 'deal', 'origin', 'Origem', { is_important: true })]
+      const patch = mockApi()
+      const wrapper = await mountDeal()
+      const section = highlight(wrapper)
+
+      await section.find('[data-testid="field-edit-one"]').trigger('click')
+      await section.find('input').setValue('Indicação')
+      request.mockClear()
+      await section.find('[data-testid="field-save-one"]').trigger('click')
+      await flushPromises()
+
+      expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { custom_fields: { origin: 'Indicação' } } })
+      expect(request).toHaveBeenCalledWith('/companies/c1/deals/5')
     })
 
     it('shows a custom deal field only in its stages', async () => {
@@ -497,7 +535,7 @@ describe('deal page', () => {
       expect(text).toContain('Em todas')
       expect(text).toContain('Nesta etapa')
       expect(text).not.toContain('Outra etapa')
-      expect(wrapper.find('[data-testid="important-fields"]').text()).not.toContain('Outra etapa')
+      expect(highlight(wrapper).text()).not.toContain('Outra etapa')
     })
 
     it('updates the fields shown when the stage changes', async () => {

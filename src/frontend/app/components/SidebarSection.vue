@@ -1,7 +1,7 @@
 <!-- A collapsible section of a sidebar card: title with actions (filter empty fields, edit all) and Cancelar/Salvar while editing. -->
 <template>
-  <section class="px-4 py-3" data-testid="sidebar-section">
-    <div class="flex items-center justify-between gap-2">
+  <section :class="bare ? '' : ['px-4 py-3', highlight && 'bg-primary/5']" data-testid="sidebar-section">
+    <div v-if="!bare" class="flex items-center justify-between gap-2">
       <h3 class="min-w-0 text-sm font-semibold text-highlighted">
         <button
           type="button"
@@ -11,12 +11,14 @@
           @click="open = !open"
         >
           <UIcon name="i-lucide-chevron-down" class="size-4 shrink-0 text-muted transition-transform" :class="open ? '' : '-rotate-90'" />
+          <UIcon v-if="highlight" name="i-lucide-star" class="size-4 shrink-0 text-primary" />
           <span class="truncate">{{ title }}</span>
           <span v-if="count" class="font-normal text-muted">{{ count }}</span>
         </button>
       </h3>
       <div class="flex shrink-0 items-center gap-1">
         <UButton
+          v-if="canFilter"
           icon="i-lucide-list-filter"
           color="neutral"
           :variant="showEmpty ? 'soft' : 'ghost'"
@@ -41,7 +43,7 @@
       </div>
     </div>
 
-    <div v-show="open" class="mt-2 space-y-2">
+    <div v-show="bare || open" class="space-y-2" :class="{ 'mt-2': !bare }">
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="error" data-testid="section-error" />
       <slot />
       <div v-if="editing" class="flex justify-end gap-2">
@@ -59,9 +61,15 @@ withDefaults(defineProps<{
   /** Edit-all is on: shows Cancelar / Salvar and hides the pencil. */
   editing?: boolean
   canEdit?: boolean
+  /** The "show empty fields" button. */
+  canFilter?: boolean
+  /** Star and tinted background. */
+  highlight?: boolean
+  /** Just the content, with no header or padding: nested in another section. */
+  bare?: boolean
   saving?: boolean
   error?: string
-}>(), { canEdit: true, count: '', error: '' })
+}>(), { canEdit: true, canFilter: true, count: '', error: '' })
 const emit = defineEmits<{ edit: [], cancel: [], save: [] }>()
 const showEmpty = defineModel<boolean>('showEmpty', { default: false })
 

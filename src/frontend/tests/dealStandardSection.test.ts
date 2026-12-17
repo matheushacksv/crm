@@ -29,11 +29,11 @@ const page = (results: unknown[]) => ({ count: results.length, next: null, previ
 const write = vi.fn()
 let saved: ReturnType<typeof vi.fn>
 
-async function mountSection(deal: Partial<typeof DEAL> = {}, editValue = false) {
+async function mountSection(deal: Partial<typeof DEAL> = {}, editValue = false, extra: Record<string, unknown> = {}) {
   saved = vi.fn()
   const wrapper = await mountSuspended(
     defineComponent(() => () => h(UApp, null, () => h(DealStandardSection, {
-      deal: { ...DEAL, ...deal }, pipelineName: 'Vendas', stageName: 'Proposta', editValue, onSaved: saved
+      deal: { ...DEAL, ...deal }, pipelineName: 'Vendas', stageName: 'Proposta', editValue, ...extra, onSaved: saved
     }))),
     { attachTo: document.body }
   )
@@ -188,5 +188,14 @@ describe('deal standard section', () => {
     expect(one('section-error').textContent).toContain('Informe uma pessoa ou uma empresa.')
     expect(all('fields-save')).toHaveLength(1)
     expect(saved).not.toHaveBeenCalled()
+  })
+
+  it('embedded with keys: only those rows, empty ones too, no read-only rows, required ones marked', async () => {
+    await mountSection({ owner_id: null, owner_name: null }, false, { keys: ['value', 'owner'], requiredKeys: ['owner'], requiredFor: 'Fechamento' })
+    expect(all('field-row').map(r => r.querySelector('dt')!.textContent!.trim())).toEqual(['Valor', 'Responsável *'])
+    expect(all('sidebar-toggle')).toHaveLength(0)
+    expect(one('required-mark').getAttribute('title')).toBe('Obrigatório para entrar em Fechamento')
+    await click(rowOf('Valor').querySelector<HTMLElement>('[data-testid="field-edit-one"]')!)
+    expect(all('field-save-one')).toHaveLength(1)
   })
 })
