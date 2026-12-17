@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import USelect from '@nuxt/ui/components/Select.vue'
 import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
 import { UApp } from '#components'
+import CustomFieldInput from '~/components/CustomFieldInput.vue'
 import ContactPicker from '~/components/ContactPicker.vue'
 import DealBulkEditPanel from '~/components/DealBulkEditPanel.vue'
 import MemberSelect from '~/components/MemberSelect.vue'
@@ -23,10 +24,12 @@ const SELECTION = { ids: [7, 8] }
 const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results })
 
 let write = vi.fn()
+let customFields: unknown[] = []
 
 function serve() {
   request.mockImplementation(async (url: string, opts?: { method?: string }) => {
     if (opts?.method) return write(url, opts)
+    if (url.endsWith('/custom-fields')) return page(customFields)
     if (url.endsWith('/members')) return page([{ user_id: 3, email: 'bia@acme.com', name: 'Bia' }])
     if (url.endsWith('/tags')) return page([{ id: 1, name: 'VIP', color: '#FF0000' }])
     if (url.endsWith('/people') || url.endsWith('/corporations')) return page([])
@@ -80,6 +83,7 @@ describe('deal bulk edit panel', () => {
   beforeEach(() => {
     request.mockReset()
     toastAdd.mockReset()
+    customFields = []
     write = vi.fn(async () => ({ count: 2 }))
     serve()
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
@@ -227,5 +231,47 @@ describe('deal bulk edit panel', () => {
     expect(el('bulk-value')).toBeNull()
     expect(el('bulk-apply').hasAttribute('disabled')).toBe(true)
     expect(el('bulk-error')).toBeNull()
+  })
+
+  describe('custom fields', () => {
+    const FIELDS = [
+      { id: 1, entity: 'deal', key: 'notes', name: 'Observações', field_type: 'text', position: 1, options: [] },
+      { id: 2, entity: 'deal', key: 'ref', name: 'Referência', field_type: 'text', position: 2, options: [] }
+    ]
+
+    it('sends the ticked ones alone, an empty one as null', async () => {
+      customFields = FIELDS
+      const { wrapper } = await mountPanel()
+      expect(el('bulk-apply').hasAttribute('disabled')).toBe(true)
+
+      await tick('custom-notes')
+      expect(el('bulk-apply').hasAttribute('disabled')).toBe(false)
+      wrapper.findComponent(CustomFieldInput).vm.$emit('update:modelValue', 'Wagner Vinicius')
+      await flushPromises()
+      await tick('custom-ref')
+      await apply()
+
+      expect(sent().changes).toEqual({ custom_fields: { notes: 'Wagner Vinicius', ref: null } })
+    })
+
+    it('leaves custom_fields out when none is ticked, and reopening unticks them', async () => {
+      customFields = FIELDS
+      const { props } = await mountPanel()
+      await tick('custom-notes')
+      props.open = false
+      await flushPromises()
+      props.open = true
+      await flushPromises()
+      expect(el('bulk-apply').hasAttribute('disabled')).toBe(true)
+
+      await tick('value')
+      const value = el<HTMLInputElement>('bulk-value')
+      value.value = '10'
+      value.dispatchEvent(new Event('input'))
+      await flushPromises()
+      await apply()
+
+      expect(sent().changes).not.toHaveProperty('custom_fields')
+    })
   })
 })

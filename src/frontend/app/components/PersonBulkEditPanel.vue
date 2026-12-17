@@ -44,6 +44,8 @@
             <TagSelect v-model="state.tag_ids" entity="person" />
           </template>
         </div>
+
+        <BulkCustomFields v-model="custom" entity="person" />
       </div>
     </template>
 
@@ -53,7 +55,7 @@
         <UButton
           label="Aplicar"
           :loading="saving"
-          :disabled="saving || !Object.values(on).some(Boolean)"
+          :disabled="saving || (!Object.values(on).some(Boolean) && !Object.keys(custom).length)"
           data-testid="bulk-apply"
           @click="apply"
         />
@@ -89,6 +91,7 @@ const blank = () => ({
 const OFF = { corporation: false, owner: false, tags: false }
 const on = reactive({ ...OFF })
 const state = reactive(blank())
+const custom = ref<Record<string, unknown>>({})
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -97,6 +100,7 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   Object.assign(on, OFF)
   Object.assign(state, blank())
+  custom.value = {}
   errorMessage.value = ''
 })
 
@@ -120,6 +124,7 @@ async function apply() {
     if (on.corporation) changes.corporation_id = await corporationId()
     if (on.owner) changes.owner_id = state.owner_id
     if (on.tags) changes.tags = { mode: state.tag_mode, ids: state.tag_ids }
+    if (Object.keys(custom.value).length) changes.custom_fields = { ...custom.value }
     const { count } = await api.request<{ count: number }>(`/companies/${company.value.id}/people/bulk-update`, {
       method: 'POST',
       body: { selection: props.selection, changes }
