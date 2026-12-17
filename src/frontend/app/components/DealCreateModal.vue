@@ -24,7 +24,7 @@
             <UInput v-model="state.name" placeholder="Ex.: Implantação CRM" autofocus class="w-full" />
           </UFormField>
           <UButton
-            v-if="!showTags"
+            v-if="!tagsShown"
             label="Etiqueta"
             icon="i-lucide-plus"
             color="neutral"
@@ -36,7 +36,7 @@
           />
         </div>
 
-        <UFormField v-if="showTags" label="Etiquetas" name="tag_ids">
+        <UFormField v-if="tagsShown" label="Etiquetas" name="tag_ids" :required="isRequired('tags')">
           <USelectMenu
             v-model="state.tag_ids"
             v-model:open="tagsOpen"
@@ -69,7 +69,12 @@
           </USelectMenu>
         </UFormField>
 
-        <UFormField label="Pessoa" name="person" description="Pessoa e/ou empresa: informe ao menos uma.">
+        <UFormField
+          label="Pessoa"
+          name="person"
+          description="Pessoa e/ou empresa: informe ao menos uma."
+          :required="isRequired('person')"
+        >
           <ContactPicker
             v-model="state.person"
             resource="people"
@@ -84,7 +89,7 @@
           />
         </UFormField>
 
-        <UFormField label="Empresa" name="corporation">
+        <UFormField label="Empresa" name="corporation" :required="isRequired('corporation')">
           <ContactPicker v-model="state.corporation" resource="corporations" placeholder="Buscar ou criar empresa" />
           <ContactDetails
             v-model:phones="state.corporationExtra.phones"
@@ -109,17 +114,29 @@
           </UFormField>
         </div>
 
-        <UFormField label="Proprietário" name="owner_id">
+        <UFormField label="Proprietário" name="owner_id" :required="isRequired('owner')">
           <USelect v-model="state.owner_id" :items="ownerItems" class="w-full" />
         </UFormField>
 
-        <UFormField label="Valor (R$)" name="value">
+        <UFormField label="Valor (R$)" name="value" :required="isRequired('value')">
           <UInput
             v-model="state.value"
             inputmode="decimal"
             placeholder="0,00"
             class="w-full"
           />
+        </UFormField>
+
+        <!-- The custom fields the picked stage requires. -->
+        <UFormField
+          v-for="field in required.custom"
+          :key="field.id"
+          :label="field.name"
+          :name="`cf_${field.key}`"
+          required
+          data-testid="required-custom-field"
+        >
+          <CustomFieldInput v-model="state.custom[field.key]" :field="field" />
         </UFormField>
       </UForm>
 
@@ -150,6 +167,7 @@
 import type { FormError } from '@nuxt/ui'
 import type { ContactPick } from './ContactPicker.vue'
 import type { Tag } from './TagCreateModal.vue'
+import type { CustomField, StandardKey, StandardRule } from '~/utils/customFields'
 
 interface Stage {
   id: number
@@ -194,9 +212,13 @@ function blankState() {
     pipeline_id: props.pipelineId,
     stage_id: props.stageId,
     owner_id: user.value?.id,
-    tag_ids: [] as number[]
+    tag_ids: [] as number[],
+    custom: {} as Record<string, unknown>
   }
 }
+
+// A new deal has nothing yet, so what it would miss is everything the stage requires.
+const BLANK_DEAL = { value: '0', person_id: null, corporation_id: null, owner_id: null, tags: [], custom_fields: {} }
 
 const state = reactive(blankState())
 const saving = ref(false)
@@ -212,6 +234,12 @@ const mirrorTitle = ref(true)
 const pipelines = ref<Pipeline[]>([])
 const members = ref<Member[]>([])
 const tags = ref<Tag[]>([])
+const fields = ref<CustomField[]>([])
+const standard = ref<StandardRule[]>([])
+
+const required = computed(() => missingRequired(BLANK_DEAL, state.stage_id, fields.value, standard.value))
+const isRequired = (key: StandardKey) => required.value.standard.includes(key)
+const tagsShown = computed(() => showTags.value || isRequired('tags'))
 
 const pipelineItems = computed(() => pipelines.value.map(p => ({ label: p.name, value: p.id })))
 const stageItems = computed(() =>
@@ -230,14 +258,18 @@ watch(open, async (isOpen) => {
   const base = `/companies/${company.value.id}`
   const query = { page_size: 100 }
   try {
-    const [p, m, t] = await Promise.all([
+    const [p, m, t, f, s] = await Promise.all([
       api.request<Page<Pipeline>>(`${base}/pipelines`, { query }),
       api.request<Page<Member>>(`${base}/members`, { query }),
-      api.request<Page<Tag>>(`${base}/tags`, { query: { ...query, entity: 'deal' } })
+      api.request<Page<Tag>>(`${base}/tags`, { query: { ...query, entity: 'deal' } }),
+      api.request<Page<CustomField>>(`${base}/custom-fields`, { query: { ...query, entity: 'deal' } }),
+      api.request<StandardRule[]>(`${base}/custom-fields/standard`)
     ])
     pipelines.value = p.results
     members.value = m.results
     tags.value = t.results
+    fields.value = f.results
+    standard.value = s
   }
   catch (error) {
     errorMessage.value = apiErrorMessage(error)
@@ -280,9 +312,16 @@ function onTagCreated(tag: Tag) {
 function validate(values: Partial<typeof state>): FormError[] {
   const errors: FormError[] = []
   if (!values.name?.trim()) errors.push({ name: 'name', message: 'Informe o título.' })
-  if (parseMoney(values.value ?? '') === null) {
+  const money = parseMoney(values.value ?? '')
+  if (money === null || (isRequired('value') && Number(money) === 0)) {
     errors.push({ name: 'value', message: 'Informe um valor válido, ex.: 2.500,75.' })
   }
+  const need = (name: string, filled: boolean) => filled || errors.push({ name, message: 'Preencha este campo.' })
+  if (isRequired('person')) need('person', !!values.person)
+  if (isRequired('corporation')) need('corporation', !!values.corporation)
+  if (isRequired('owner')) need('owner_id', values.owner_id != null)
+  if (isRequired('tags')) need('tag_ids', !!values.tag_ids?.length)
+  for (const field of required.value.custom) need(`cf_${field.key}`, !isEmptyValue(values.custom?.[field.key]))
   // Blank inputs are skipped on save; extras of a cleared contact are hidden and unused.
   for (const key of ['person', 'corporation'] as const) {
     const extra = values[`${key}Extra`]
@@ -342,7 +381,9 @@ async function onSubmit() {
       owner_id: state.owner_id ?? null,
       tag_ids: state.tag_ids,
       person_id: await saveContact(state.person, state.personExtra, 'people'),
-      corporation_id: await saveContact(state.corporation, state.corporationExtra, 'corporations')
+      corporation_id: await saveContact(state.corporation, state.corporationExtra, 'corporations'),
+      // Only the shown ones: values typed for a stage picked before stay out.
+      custom_fields: Object.fromEntries(required.value.custom.map(f => [f.key, state.custom[f.key]]))
     }
     await api.request(`/companies/${company.value.id}/deals`, { method: 'POST', body })
     open.value = false
