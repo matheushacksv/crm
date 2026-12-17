@@ -461,7 +461,7 @@ describe('deal page', () => {
       const wrapper = await mountDeal()
 
       expect(sectionTitles(wrapper)[0]).toBe('Destaque')
-      expect(rowTexts(wrapper)).toEqual([`Valor${formatMoney('15000.00')}`, 'PessoaAna Lima', 'Etiquetas Quente', 'OrigemIndicação', 'Nota—'])
+      expect(rowTexts(wrapper)).toEqual([`Valor${formatMoney('15000.00')}`, 'PessoaAna Lima', 'EtiquetasQuente', 'OrigemIndicação', 'Nota—'])
       expect(highlight(wrapper).find('[data-testid="fields-toggle-empty"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="deal-details"]').text()).toContain(formatMoney('15000.00'))
       expect(wrapper.find('[data-testid="deal-card"]').text().match(/Indicação/g)).toHaveLength(2)
@@ -493,7 +493,7 @@ describe('deal page', () => {
 
       const wrapper = await mountDeal()
 
-      expect(rowTexts(wrapper)).toEqual(['Etiquetas Quente'])
+      expect(rowTexts(wrapper)).toEqual(['EtiquetasQuente'])
     })
 
     it('has no Destaque when nothing is important or required next', async () => {
