@@ -2,9 +2,11 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ContactPicker, { type ContactPick } from '~/components/ContactPicker.vue'
+import USelect from '@nuxt/ui/components/Select.vue'
 import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
 import DealCreateModal from '~/components/DealCreateModal.vue'
 import TagCreateModal from '~/components/TagCreateModal.vue'
+import type { CustomField, StandardRule } from '~/utils/customFields'
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
@@ -37,12 +39,14 @@ function defaultWrite(url: string, opts?: { method?: string }) {
 }
 
 /** GET lookups answer with fixtures; POST/PATCH go to `writes`, which can be overridden. */
-function mockApi(writes = vi.fn(defaultWrite)) {
+function mockApi(writes = vi.fn(defaultWrite), rules: { fields?: CustomField[], standard?: StandardRule[] } = {}) {
   request.mockImplementation((url: string, opts?: { method?: string }) => {
     if (opts?.method) return writes(url, opts)
     if (url.endsWith('/pipelines')) return page(PIPELINES)
     if (url.endsWith('/members')) return page([{ user_id: 3, email: 'bia@acme.com', name: 'Bia' }])
     if (url.endsWith('/tags')) return page([{ id: 5, name: 'Quente' }])
+    if (url.endsWith('/custom-fields/standard')) return rules.standard ?? []
+    if (url.endsWith('/custom-fields')) return page(rules.fields ?? [])
     return page([]) // contact searches
   })
   return writes
@@ -162,7 +166,8 @@ describe('deal create modal', () => {
         owner_id: 3,
         tag_ids: [],
         person_id: 42,
-        corporation_id: 11
+        corporation_id: 11,
+        custom_fields: {}
       }
     })
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Negócio criado' }))
@@ -263,6 +268,49 @@ describe('deal create modal', () => {
     await click('new-tag')
 
     expect(wrapper.findComponent(TagCreateModal).props()).toMatchObject({ open: true, name: '' })
+  })
+
+  it('asks for the fields the picked stage requires and sends them', async () => {
+    const rule = { is_important: false, is_required: true, all_stages: false, stage_ids: [2] }
+    const field = (id: number, key: string, name: string, stageIds: number[]): CustomField => ({
+      id, entity: 'deal', key, name, field_type: 'text', position: id, options: [], group_id: null,
+      is_important: false, is_required: true, all_stages: false, stage_ids: stageIds
+    })
+    const writes = mockApi(undefined, {
+      fields: [field(1, 'origem', 'Origem', [2]), field(2, 'contrato', 'Contrato', [9])],
+      standard: [{ key: 'value', ...rule }, { key: 'tags', ...rule, stage_ids: [9] }]
+    })
+    const wrapper = await mountModal()
+
+    const shown = () => [...document.querySelectorAll('[data-testid="required-custom-field"] label')].map(l => l.textContent?.trim())
+    expect(shown()).toEqual(['Origem'])
+    expect(document.querySelector('[data-testid="show-tags"]')).not.toBeNull() // tags not required here
+
+    // Another stage asks for its own fields: tags show up at once.
+    const stage = wrapper.findAllComponents(USelect)[1]!
+    stage.vm.$emit('update:modelValue', 9)
+    await flushPromises()
+    expect(shown()).toEqual(['Contrato'])
+    expect(document.querySelector('[data-testid="show-tags"]')).toBeNull()
+    stage.vm.$emit('update:modelValue', 2)
+    await flushPromises()
+
+    await type(TITLE, 'Wagner Vinicius')
+    await submit()
+    expect(document.body.textContent).toContain('Informe um valor válido') // 0 doesn't count as filled
+    expect(document.body.textContent).toContain('Preencha este campo.')
+    expect(writes).not.toHaveBeenCalled()
+
+    await type('0,00', '1.000,00')
+    const input = document.querySelector<HTMLInputElement>('[data-testid="required-custom-field"] input')!
+    input.value = 'Indicação'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    await submit()
+    expect(writes).toHaveBeenLastCalledWith('/companies/c1/deals', {
+      method: 'POST',
+      body: expect.objectContaining({ value: '1000.00', custom_fields: { origem: 'Indicação' } })
+    })
   })
 
   it('shows the API error and stays open when saving fails', async () => {
