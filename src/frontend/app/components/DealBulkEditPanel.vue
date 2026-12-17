@@ -97,6 +97,8 @@
             </template>
           </template>
         </div>
+
+        <BulkCustomFields v-model="custom" entity="deal" />
       </div>
     </template>
 
@@ -106,7 +108,7 @@
         <UButton
           label="Aplicar"
           :loading="saving"
-          :disabled="saving || !Object.values(on).some(Boolean)"
+          :disabled="saving || (!Object.values(on).some(Boolean) && !Object.keys(custom).length)"
           data-testid="bulk-apply"
           @click="apply"
         />
@@ -158,6 +160,7 @@ const OFF = { value: false, stage: false, person: false, corporation: false, own
 const on = reactive({ ...OFF })
 const state = reactive(blank())
 const reasons = ref<string[]>([])
+const custom = ref<Record<string, unknown>>({})
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -174,6 +177,7 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   Object.assign(on, OFF)
   Object.assign(state, blank())
+  custom.value = {}
   errorMessage.value = ''
 })
 
@@ -221,6 +225,7 @@ async function apply() {
       changes.status = state.status
       if (state.status === 'lost') Object.assign(changes, { lost_reason: state.lost_reason?.trim() ?? '', lost_note: state.lost_note.trim() })
     }
+    if (Object.keys(custom.value).length) changes.custom_fields = { ...custom.value }
     const { count } = await api.request<{ count: number }>(`/companies/${company.value.id}/deals/bulk-update`, {
       method: 'POST',
       body: { selection: props.selection, changes }

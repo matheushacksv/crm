@@ -51,6 +51,8 @@
           <UCheckbox v-model="on.state" label="UF" data-testid="bulk-on-state" />
           <USelect v-if="on.state" v-model="state.state" :items="STATES" aria-label="UF" class="w-full" data-testid="bulk-state" />
         </div>
+
+        <BulkCustomFields v-model="custom" entity="corporation" />
       </div>
     </template>
 
@@ -60,7 +62,7 @@
         <UButton
           label="Aplicar"
           :loading="saving"
-          :disabled="saving || !Object.values(on).some(Boolean)"
+          :disabled="saving || (!Object.values(on).some(Boolean) && !Object.keys(custom).length)"
           data-testid="bulk-apply"
           @click="apply"
         />
@@ -117,6 +119,7 @@ const OFF = Object.fromEntries(['owner_id', 'tags', 'state', ...TEXT_FIELDS.map(
 >
 const on = reactive({ ...OFF })
 const state = reactive(blank())
+const custom = ref<Record<string, unknown>>({})
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -125,6 +128,7 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   Object.assign(on, OFF)
   Object.assign(state, blank())
+  custom.value = {}
   errorMessage.value = ''
 })
 
@@ -138,6 +142,7 @@ async function apply() {
     if (on.tags) changes.tags = { mode: state.tag_mode, ids: state.tag_ids }
     for (const { key } of TEXT_FIELDS) if (on[key]) changes[key] = state[key].trim()
     if (on.state) changes.state = state.state === NO_STATE ? '' : state.state
+    if (Object.keys(custom.value).length) changes.custom_fields = { ...custom.value }
     const { count } = await api.request<{ count: number }>(`/companies/${company.value.id}/corporations/bulk-update`, {
       method: 'POST',
       body: { selection: props.selection, changes }
