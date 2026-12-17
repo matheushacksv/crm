@@ -17,6 +17,9 @@
           :description="errorMessage"
           data-testid="field-error"
         />
+        <UFormField label="Grupo">
+          <USelect v-model="groupId" :items="groupItems" class="w-full" data-testid="field-group" />
+        </UFormField>
         <UFormField label="Nome" required>
           <UInput v-model="name" class="w-full" data-testid="field-name" />
         </UFormField>
@@ -61,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{ entity: FieldEntity, field: CustomField | null, pipelines: RulePipeline[] }>()
+const props = defineProps<{ entity: FieldEntity, field: CustomField | null, pipelines: RulePipeline[], groups: FieldGroup[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 
@@ -74,6 +77,9 @@ const options = ref<{ id: number | null, label: string }[]>([])
 const important = ref(false)
 const stages = ref<number[]>([])
 const required = ref(false)
+// USelect can't hold null: 'none' stands for "no group".
+const groupId = ref<number | 'none'>('none')
+const groupItems = computed(() => [{ label: 'Sem grupo', value: 'none' as const }, ...props.groups.map(g => ({ label: g.name, value: g.id }))])
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -85,9 +91,12 @@ watch(open, (isOpen) => {
   options.value = props.field?.options.map(o => ({ id: o.id, label: o.label })) ?? [{ id: null, label: '' }]
   important.value = props.field?.is_important ?? false
   required.value = props.field?.is_required ?? false
+  groupId.value = props.field?.group_id ?? 'none'
   stages.value = checkedStages(props.field ?? undefined, props.pipelines)
   errorMessage.value = ''
 }, { immediate: true })
+
+const groupOut = () => groupId.value === 'none' ? null : groupId.value
 
 async function save() {
   const labels = options.value.map(o => ({ ...o, label: o.label.trim() })).filter(o => o.label)
@@ -104,7 +113,7 @@ async function save() {
     if (props.field) {
       await api.request(`${base}/${props.field.id}`, {
         method: 'PATCH',
-        body: { name: name.value.trim(), ...rules, ...(hasOptions(fieldType.value) && { options: labels }) }
+        body: { name: name.value.trim(), group_id: groupOut(), ...rules, ...(hasOptions(fieldType.value) && { options: labels }) }
       })
     } else {
       await api.request(base, {
@@ -113,6 +122,7 @@ async function save() {
           entity: props.entity,
           name: name.value.trim(),
           field_type: fieldType.value,
+          group_id: groupOut(),
           options: hasOptions(fieldType.value) ? labels.map(o => o.label) : [],
           ...rules
         }
