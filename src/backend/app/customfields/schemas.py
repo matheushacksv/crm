@@ -5,7 +5,7 @@ from ninja import FilterLookup, Schema
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from app.common.filters import TenantFilter
-from app.customfields.models import FieldEntity, FieldType
+from app.customfields.models import FieldEntity, FieldType, StandardDealFieldKey
 
 FieldName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 OptionLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -22,7 +22,8 @@ class FieldIn(Schema):
     entity: FieldEntity
     name: FieldName
     field_type: FieldType
-    is_required: bool = False
+    is_important: bool = False
+    required_stage_ids: list[int] = Field(default_factory=list)
     options: list[OptionLabel] = Field(default_factory=list)
 
 
@@ -33,12 +34,13 @@ class FieldPatch(Schema):
     model_config = ConfigDict(extra="forbid")
 
     name: FieldName | None = None
-    is_required: bool | None = None
+    is_important: bool | None = None
+    required_stage_ids: list[int] | None = None
     options: list[OptionIn] | None = None
 
     @model_validator(mode="after")
     def _reject_null_for_required_fields(self) -> "FieldPatch":
-        for field in ("name", "is_required", "options"):
+        for field in ("name", "is_important", "required_stage_ids", "options"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null.")
         return self
@@ -61,11 +63,40 @@ class FieldOut(Schema):
     key: str
     name: str
     field_type: FieldType
-    is_required: bool
+    is_important: bool
+    required_stage_ids: list[int]
     position: int
     options: list[OptionOut]
     created_at: datetime
     updated_at: datetime
+
+    @staticmethod
+    def resolve_required_stage_ids(obj) -> list[int]:
+        return sorted(stage.pk for stage in obj.required_stages.all())
+
+
+class StandardFieldPatch(Schema):
+    """Send only what changes (at least one); `required_stage_ids` replaces the set."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    is_important: bool | None = None
+    required_stage_ids: list[int] | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one_not_null(self) -> "StandardFieldPatch":
+        if not self.model_fields_set:
+            raise ValueError("Send is_important and/or required_stage_ids.")
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
+
+class StandardFieldOut(Schema):
+    key: StandardDealFieldKey
+    is_important: bool
+    required_stage_ids: list[int]
 
 
 class FieldFilter(TenantFilter):

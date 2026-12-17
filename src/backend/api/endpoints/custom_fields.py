@@ -10,7 +10,16 @@ from api.endpoints.base import BaseController
 from api.listing import listing
 from app.companies import services as companies
 from app.customfields import services
-from app.customfields.schemas import FieldFilter, FieldIn, FieldOrderIn, FieldOut, FieldPatch
+from app.customfields.models import StandardDealFieldKey
+from app.customfields.schemas import (
+    FieldFilter,
+    FieldIn,
+    FieldOrderIn,
+    FieldOut,
+    FieldPatch,
+    StandardFieldOut,
+    StandardFieldPatch,
+)
 
 
 @api_controller("/companies", tags=["custom-fields"], permissions=[IsAuthenticated])
@@ -53,6 +62,28 @@ class CustomFieldController(BaseController):
         actor = companies.get_membership(self.current_user, company_id)
         return services.reorder_fields(
             actor=actor, entity=payload.entity, field_ids=payload.field_ids
+        )
+
+    @route.get(
+        "/{company_id}/custom-fields/standard",
+        response=list[StandardFieldOut],
+        url_name="custom-fields-standard-list",
+    )
+    def list_standard_fields(self, company_id: UUID):
+        actor = companies.get_membership(self.current_user, company_id)
+        return services.list_standard_fields(actor)
+
+    @route.patch(
+        "/{company_id}/custom-fields/standard/{key}",
+        response=StandardFieldOut,
+        url_name="custom-fields-standard-update",
+    )
+    def update_standard_field(
+        self, company_id: UUID, key: StandardDealFieldKey, payload: StandardFieldPatch
+    ):
+        actor = companies.get_membership(self.current_user, company_id)
+        return services.update_standard_field(
+            actor=actor, key=key, **payload.dict(exclude_unset=True)
         )
 
     @route.get(

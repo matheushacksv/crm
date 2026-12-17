@@ -26,7 +26,7 @@ def test_str_and_defaults(company):
     field = make_field(company)
     option = FieldOption.objects.create(company=company, field=field, label="Web")
     assert (str(field), str(option)) == ("Source", "Web")
-    assert (field.is_required, field.position, option.position) == (False, 0, 0)
+    assert (field.is_important, field.position, option.position) == (False, 0, 0)
 
 
 def test_key_is_unique_even_against_a_deleted_row(company):

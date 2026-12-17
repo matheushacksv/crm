@@ -5,7 +5,7 @@ from django.forms.models import BaseInlineFormSet
 from app.common.admin import DeletedFilter, SoftDeleteAdmin
 from app.common.exceptions import ServiceError
 from app.customfields import services
-from app.customfields.models import OPTION_TYPES, FieldDefinition, FieldOption
+from app.customfields.models import OPTION_TYPES, FieldDefinition, FieldOption, StandardDealField
 
 
 class OptionInlineFormSet(BaseInlineFormSet):
@@ -46,10 +46,32 @@ class OptionInline(admin.TabularInline):
     extra = 0  # the default manager already hides soft-deleted options
 
 
+def _check_rule(form: forms.ModelForm, data: dict, company_id, entity) -> None:
+    """Important / required stages go through the same rule as the API."""
+    if "required_stages" not in data or not (company_id and entity):
+        return
+    try:
+        services.validate_rule(
+            company_id=company_id,
+            entity=entity,
+            is_important=bool(data.get("is_important")),
+            stages=list(data["required_stages"]),
+        )
+    except ServiceError as exc:
+        form.add_error(None, exc.detail)
+
+
 class FieldDefinitionForm(forms.ModelForm):
     class Meta:
         model = FieldDefinition
-        fields = ("company", "entity", "name", "field_type", "is_required")
+        fields = (
+            "company",
+            "entity",
+            "name",
+            "field_type",
+            "is_important",
+            "required_stages",
+        )
 
     def clean_name(self):
         return self.cleaned_data["name"].strip()
@@ -67,6 +89,7 @@ class FieldDefinitionForm(forms.ModelForm):
             and services.name_taken(company_id, entity, name, exclude_id=self.instance.pk)
         ):
             self.add_error("name", services.DUPLICATE_NAME)
+        _check_rule(self, data, company_id, entity)
         return data
 
 
@@ -78,7 +101,7 @@ class FieldDefinitionAdmin(SoftDeleteAdmin):
         "entity",
         "field_type",
         "company",
-        "is_required",
+        "is_important",
         "position",
         "deleted_at",
     )
@@ -142,3 +165,28 @@ class FieldOptionAdmin(SoftDeleteAdmin):
 
     def has_add_permission(self, request):
         return False
+
+
+class StandardDealFieldForm(forms.ModelForm):
+    class Meta:
+        model = StandardDealField
+        fields = ("company", "key", "is_important", "required_stages")
+
+    def clean(self):
+        data = super().clean() or {}
+        company = data.get("company")
+        _check_rule(self, data, (company and company.pk) or self.instance.company_id, "deal")
+        return data
+
+
+@admin.register(StandardDealField)
+class StandardDealFieldAdmin(admin.ModelAdmin):
+    list_display = ("key", "company", "is_important", "updated_at")
+    search_fields = ("key", "company__name")
+    list_filter = ("company", "key", "is_important")
+    list_select_related = ("company",)
+    form = StandardDealFieldForm
+
+    def get_readonly_fields(self, request, obj=None):
+        base = ("created_at", "updated_at", "deleted_at")
+        return (*base, "company", "key") if obj else base

@@ -21,7 +21,7 @@ from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Company, Membership
 from app.corporations.models import Corporation
 from app.customfields.models import FieldEntity
-from app.customfields.services import clean_values
+from app.customfields.services import clean_values, missing_required_fields
 from app.deals.conditions import conditions_q
 from app.deals.models import Currency, Deal, DealStatus, LostReason
 from app.people.models import Person
@@ -104,6 +104,14 @@ def _check_pipeline_and_stage(actor: Membership, pipeline_id: int, stage_id: int
         raise InvalidData("Unknown pipeline.")
     if not Stage.objects.for_tenant(actor).filter(pk=stage_id, pipeline_id=pipeline_id).exists():
         raise InvalidData("The stage must belong to the pipeline.")
+
+
+def _check_required_fields(deal: Deal) -> None:
+    """Called once the deal is saved in its final state, inside the transaction:
+    raising rolls the whole write back."""
+    names = missing_required_fields(deal, deal.stage)
+    if names:
+        raise InvalidData(f"Fill in the required fields for this stage: {', '.join(names)}.")
 
 
 def _check_links(actor: Membership, person_id: int | None, corporation_id: int | None) -> None:
@@ -258,6 +266,7 @@ def create_deal(
             stage_changed_at=timezone.now(),
         )
     deal.tags.set(tags)
+    _check_required_fields(deal)
     _refresh_for(deal)
     _pushed(deal)
     return get_deal(actor, deal.pk)
@@ -324,6 +333,8 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
         deal.save()
     if tags is not None:
         deal.tags.set(tags)
+    if deal.stage_id != old_stage_id:
+        _check_required_fields(deal)
     _refresh_counters(
         person_ids=[old_person_id, deal.person_id],
         corporation_ids=[old_corporation_id, deal.corporation_id],

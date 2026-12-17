@@ -74,7 +74,8 @@ class TestList:
             "key",
             "name",
             "field_type",
-            "is_required",
+            "is_important",
+            "required_stage_ids",
             "position",
             "options",
             "created_at",
@@ -152,7 +153,7 @@ class TestCreate:
         response = as_(role).post(list_url(company), self.payload(), content_type=JSON)
         assert response.status_code == 201
         body = response.json()
-        assert (body["name"], body["key"], body["is_required"], body["options"]) == (
+        assert (body["name"], body["key"], body["is_important"], body["options"]) == (
             "Origem do Lead",
             "origem_do_lead",
             False,
@@ -219,12 +220,12 @@ class TestUpdate:
     def test_allowed(self, as_, company, field, role):
         response = as_(role).patch(
             detail_url(company, field),
-            {"name": "Type", "is_required": True},
+            {"name": "Type", "is_important": False},
             content_type=JSON,
         )
         assert response.status_code == 200
         body = response.json()
-        assert (body["name"], body["is_required"], body["key"]) == ("Type", True, "kind")
+        assert (body["name"], body["is_important"], body["key"]) == ("Type", False, "kind")
 
     def test_member_is_forbidden(self, as_, company, field):
         response = as_("member").patch(detail_url(company, field), {"name": "X"}, content_type=JSON)
@@ -258,7 +259,10 @@ class TestUpdate:
         "body",
         [
             {"name": None},
-            {"is_required": None},
+            {"is_important": None},
+            {"required_stage_ids": None},
+            {"is_important": True},
+            {"required_stage_ids": [999999]},
             {"options": None},
             {"name": ""},
             {"field_type": "text"},
