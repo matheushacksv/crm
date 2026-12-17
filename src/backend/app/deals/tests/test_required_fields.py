@@ -33,14 +33,16 @@ def rules(team, stages):
     """Value required in Qualified; custom field "Budget" required in Qualified."""
     owner = team["owner"]
     field_services.update_standard_field(
-        actor=owner, key="value", required_stage_ids=[stages[1].pk]
+        actor=owner, key="value", is_required=True, all_stages=False, stage_ids=[stages[1].pk]
     )
     budget = field_services.create_field(
         actor=owner,
         entity="deal",
         name="Budget",
         field_type="text",
-        required_stage_ids=[stages[1].pk],
+        is_required=True,
+        all_stages=False,
+        stage_ids=[stages[1].pk],
     )
     return budget
 
@@ -108,7 +110,7 @@ class TestUpdate:
         owner = team["owner"]
         for key in ("person", "tags"):
             field_services.update_standard_field(
-                actor=owner, key=key, required_stage_ids=[stages[2].pk]
+                actor=owner, key=key, is_required=True, all_stages=False, stage_ids=[stages[2].pk]
             )
         deal = create(team, stages, person)
         with pytest.raises(InvalidData, match="Tags"):
@@ -120,7 +122,11 @@ class TestUpdate:
         deal = create(team, stages, person)
         other = pipeline_services.create_pipeline(actor=team["owner"], name="Other", stages=["Z"])
         field_services.update_standard_field(
-            actor=team["owner"], key="owner", required_stage_ids=[other.stages.get().pk]
+            actor=team["owner"],
+            key="owner",
+            is_required=True,
+            all_stages=False,
+            stage_ids=[other.stages.get().pk],
         )
         Deal.objects.filter(pk=deal.pk).update(owner=None)
         with pytest.raises(InvalidData, match="Owner"):

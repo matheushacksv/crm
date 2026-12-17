@@ -46,6 +46,7 @@ def add_data(company, field_type="text", labels=(), **extra):
         "entity": "person",
         "name": "Source",
         "field_type": field_type,
+        "all_stages": "on",
         **extra,
     }
     data.update(
@@ -186,6 +187,7 @@ def test_change_keeps_key_type_entity_and_company(admin_client, field):
     other = {"company": 1, "entity": "deal", "field_type": "text", "key": "hacked"}
     data = {
         "name": "Renamed",
+        "all_stages": "on",
         **other,
         **inline_data("options", rows(field, []), 2),
     }
@@ -198,7 +200,7 @@ def test_change_keeps_key_type_entity_and_company(admin_client, field):
 
 def test_change_duplicate_name_is_a_form_error(admin_client, team, field):
     services.create_field(actor=team["owner"], entity="person", name="Other", field_type="text")
-    data = {"name": "other", **inline_data("options", rows(field, []), 2)}
+    data = {"name": "other", "all_stages": "on", **inline_data("options", rows(field, []), 2)}
     response = admin_client.post(url("fielddefinition_change", field.pk), data)
     assert response.status_code == 200
     field.refresh_from_db()
@@ -206,7 +208,7 @@ def test_change_duplicate_name_is_a_form_error(admin_client, team, field):
 
 
 def test_change_adds_an_option_inline(admin_client, field):
-    data = {"name": "Kind", **inline_data("options", rows(field, ["C"]), 2)}
+    data = {"name": "Kind", "all_stages": "on", **inline_data("options", rows(field, ["C"]), 2)}
     assert admin_client.post(url("fielddefinition_change", field.pk), data).status_code == 302
     assert [o.label for o in field.options.all()] == ["A", "B", "C"]
 
@@ -243,7 +245,7 @@ def test_change_swaps_option_labels_in_one_submit(admin_client, field):
         {"id": a.pk, "field": field.pk, "label": "B", "position": 0},
         {"id": b.pk, "field": field.pk, "label": "A", "position": 1},
     ]
-    data = {"name": "Kind", **inline_data("options", swapped, 2)}
+    data = {"name": "Kind", "all_stages": "on", **inline_data("options", swapped, 2)}
     assert admin_client.post(url("fielddefinition_change", field.pk), data).status_code == 302
     assert [(o.pk, o.label) for o in field.options.all()] == [(a.pk, "B"), (b.pk, "A")]
 
@@ -254,7 +256,7 @@ def test_change_reorders_options_by_position(admin_client, field):
         {"id": a.pk, "field": field.pk, "label": "A", "position": 5},
         {"id": b.pk, "field": field.pk, "label": "B", "position": 1},
     ]
-    data = {"name": "Kind", **inline_data("options", moved, 2)}
+    data = {"name": "Kind", "all_stages": "on", **inline_data("options", moved, 2)}
     assert admin_client.post(url("fielddefinition_change", field.pk), data).status_code == 302
     assert [o.label for o in field.options.all()] == ["B", "A"]
 
@@ -263,7 +265,7 @@ def test_change_without_options_is_a_form_error(admin_client, field):
     blank = [
         {"id": o.pk, "field": field.pk, "label": "", "position": 0} for o in field.options.all()
     ]
-    data = {"name": "Kind", **inline_data("options", blank, 2)}
+    data = {"name": "Kind", "all_stages": "on", **inline_data("options", blank, 2)}
     response = admin_client.post(url("fielddefinition_change", field.pk), data)
     assert response.status_code == 200
     assert [o.label for o in field.options.all()] == ["A", "B"]  # blank label: required error
@@ -275,7 +277,7 @@ def test_change_with_duplicate_labels_is_a_form_error(admin_client, field):
         {"id": a.pk, "field": field.pk, "label": "x", "position": 0},
         {"id": b.pk, "field": field.pk, "label": "X", "position": 1},
     ]
-    data = {"name": "Kind", **inline_data("options", dup, 2)}
+    data = {"name": "Kind", "all_stages": "on", **inline_data("options", dup, 2)}
     response = admin_client.post(url("fielddefinition_change", field.pk), data)
     assert response.status_code == 200
     assert "must be unique" in response.content.decode()
@@ -289,14 +291,14 @@ def test_service_error_while_saving_options_is_a_message(admin_client, field, mo
         raise Conflict("Concurrent change.")
 
     monkeypatch.setattr(services, "set_options", boom)
-    data = {"name": "Kind", **inline_data("options", rows(field, []), 2)}
+    data = {"name": "Kind", "all_stages": "on", **inline_data("options", rows(field, []), 2)}
     response = admin_client.post(url("fielddefinition_change", field.pk), data, follow=True)
     assert "Concurrent change." in response.content.decode()
 
 
 def test_non_option_field_page_saves_without_options(admin_client, team):
     text = services.create_field(actor=team["owner"], entity="deal", name="Note", field_type="text")
-    data = {"name": "Notes", **inline_data("options", [], 0)}
+    data = {"name": "Notes", "all_stages": "on", **inline_data("options", [], 0)}
     assert admin_client.post(url("fielddefinition_change", text.pk), data).status_code == 302
 
 
@@ -320,15 +322,24 @@ def test_standard_deal_field_admin(admin_client, team):
         "company": company.pk,
         "key": "value",
         "is_important": "on",
-        "required_stages": [stage.pk],
+        "is_required": "on",
+        "stages": [stage.pk],
     }
     assert admin_client.post(url("standarddealfield_add"), data).status_code == 302
     row = StandardDealField.objects.get()
-    assert (row.is_important, list(row.required_stages.all())) == (True, [stage])
+    assert (row.is_important, row.is_required, row.all_stages) == (True, True, False)
+    assert list(row.stages.all()) == [stage]
     assert admin_client.get(url("standarddealfield_changelist")).status_code == 200
     assert admin_client.get(url("standarddealfield_change", row.pk)).status_code == 200
     data["key"] = "person"
     assert admin_client.post(url("standarddealfield_change", row.pk), data).status_code == 302
+    data["all_stages"] = "on"  # "all stages" stores no explicit set
+    assert admin_client.post(url("standarddealfield_change", row.pk), data).status_code == 302
+    row.refresh_from_db()
+    assert (row.all_stages, row.stages.count()) == (True, 0)
+    del data["all_stages"], data["stages"]
+    response = admin_client.post(url("standarddealfield_change", row.pk), data)
+    assert "Pick at least one stage" in response.content.decode()
 
 
 def test_admin_rejects_other_company_stage(admin_client, team, make_user, make_membership):
@@ -342,7 +353,7 @@ def test_admin_rejects_other_company_stage(admin_client, team, make_user, make_m
     data = {
         "company": team["owner"].company.pk,
         "key": "value",
-        "required_stages": [foreign.pk],
+        "stages": [foreign.pk],
     }
     response = admin_client.post(url("standarddealfield_add"), data)
     assert response.status_code == 200
