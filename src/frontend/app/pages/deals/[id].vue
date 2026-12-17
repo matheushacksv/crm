@@ -113,7 +113,63 @@
         </section>
 
         <div class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <EntityDetails :tags="data.deal.tags" :rows="details" data-testid="deal-details" />
+          <div class="space-y-4">
+            <UCard v-if="important.length" data-testid="important-fields">
+              <template #header>
+                <h3 class="flex items-center gap-1 text-sm font-semibold text-highlighted">
+                  <UIcon name="i-lucide-star" class="size-4 shrink-0 text-primary" />
+                  Importante
+                </h3>
+              </template>
+              <dl class="space-y-3">
+                <div v-for="row in important" :key="row.label" data-testid="important-row">
+                  <dt class="text-xs text-muted">
+                    {{ row.label }}
+                  </dt>
+                  <dd class="break-words text-sm text-highlighted">
+                    <NuxtLink v-if="row.to" :to="row.to" class="text-primary hover:underline">
+                      {{ row.value }}
+                    </NuxtLink>
+                    <template v-else>
+                      {{ row.value }}
+                    </template>
+                  </dd>
+                </div>
+              </dl>
+            </UCard>
+
+            <EntityDetails :tags="data.deal.tags" :rows="details" data-testid="deal-details" />
+
+            <CustomFieldsCard
+              v-if="dealFields.length"
+              :fields="dealFields"
+              :groups="data.deal_groups"
+              :values="data.deal.custom_fields"
+              :endpoint="`${baseUrl}/deals/${dealId}`"
+              data-testid="deal-custom-fields"
+              @saved="refresh()"
+            />
+            <CustomFieldsCard
+              v-if="data.deal.person_id && data.person_fields.length"
+              :title="`Pessoa · ${data.deal.person_name}`"
+              :fields="data.person_fields"
+              :groups="data.person_groups"
+              :values="data.person_values"
+              :endpoint="`${baseUrl}/people/${data.deal.person_id}`"
+              data-testid="person-custom-fields"
+              @saved="refresh()"
+            />
+            <CustomFieldsCard
+              v-if="data.deal.corporation_id && data.corporation_fields.length"
+              :title="`Empresa · ${data.deal.corporation_name}`"
+              :fields="data.corporation_fields"
+              :groups="data.corporation_groups"
+              :values="data.corporation_values"
+              :endpoint="`${baseUrl}/corporations/${data.deal.corporation_id}`"
+              data-testid="corporation-custom-fields"
+              @saved="refresh()"
+            />
+          </div>
 
           <UCard data-testid="activities">
             <div class="space-y-4">
@@ -233,6 +289,7 @@ import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { MovePipeline } from '~/components/DealPipelineModal.vue'
 import type { Activity } from '~/utils/activities'
 import type { StageEntry } from '~/utils/stages'
+import type { CustomField, FieldEntity, FieldGroup, StandardRule } from '~/utils/customFields'
 
 interface Stage {
   id: number
@@ -264,6 +321,7 @@ interface Deal extends EditableDeal {
   tags: { id: number, name: string, color: string }[]
   closed_at: string | null
   created_at: string
+  custom_fields: Record<string, unknown>
 }
 
 defineOptions({ name: 'DealPage' })
@@ -284,11 +342,60 @@ const { data, status, error, refresh } = await useAsyncData(
     if (!company.value) return null
     const base = `/companies/${company.value.id}`
     const deal = await api.request<Deal>(`${base}/deals/${dealId.value}`)
-    const pipeline = await api.request<Pipeline>(`${base}/pipelines/${deal.pipeline_id}`)
-    return { deal, pipeline }
+    const fieldQuery = (entity: FieldEntity) => ({ query: { entity, page_size: 100 } })
+    const fields = (entity: FieldEntity) => api.request<Page<CustomField>>(`${base}/custom-fields`, fieldQuery(entity))
+    const groups = (entity: FieldEntity) => api.request<Page<FieldGroup>>(`${base}/custom-field-groups`, fieldQuery(entity))
+    const values = async (resource: string, id: number | null) =>
+      id ? (await api.request<{ custom_fields: Record<string, unknown> }>(`${base}/${resource}/${id}`)).custom_fields : {}
+    const [pipeline, dealFields, dealGroups, personFields, personGroups, corporationFields, corporationGroups, standard, personValues, corporationValues] = await Promise.all([
+      api.request<Pipeline>(`${base}/pipelines/${deal.pipeline_id}`),
+      fields('deal'), groups('deal'), fields('person'), groups('person'), fields('corporation'), groups('corporation'),
+      api.request<StandardRule[]>(`${base}/custom-fields/standard`),
+      values('people', deal.person_id), values('corporations', deal.corporation_id)
+    ])
+    // Member names only when the Importante card shows a user field (the cards load their own).
+    const members = dealFields.results.some(f => f.is_important && f.field_type === 'user')
+      ? (await api.request<Page<{ user_id: number, email: string, name: string | null }>>(`${base}/members`, { query: { page_size: 100 } })).results
+      : []
+    return {
+      deal,
+      pipeline,
+      standard,
+      member_names: Object.fromEntries(members.map(m => [m.user_id, m.name || m.email])) as Record<number, string>,
+      deal_fields: dealFields.results,
+      deal_groups: dealGroups.results,
+      person_fields: personFields.results,
+      person_groups: personGroups.results,
+      person_values: personValues,
+      corporation_fields: corporationFields.results,
+      corporation_groups: corporationGroups.results,
+      corporation_values: corporationValues
+    }
   },
   { watch: [company] }
 )
+
+const baseUrl = computed(() => `/companies/${company.value?.id}`)
+
+// A custom deal field appears only in its stages.
+const dealFields = computed(() => data.value?.deal_fields.filter(f => f.all_stages || f.stage_ids.includes(data.value!.deal.stage_id)) ?? [])
+
+// Important fields, empty ones too: the standard ones by their rule, then the custom ones of this stage.
+const important = computed((): { label: string, value: string, to?: string }[] => {
+  if (!data.value) return []
+  const { deal, standard } = data.value
+  const standardRows = {
+    value: { label: 'Valor', value: formatMoney(deal.value) },
+    person: { label: 'Pessoa', value: deal.person_name || '—', to: deal.person_id ? `/people/${deal.person_id}` : undefined },
+    corporation: { label: 'Empresa', value: deal.corporation_name || '—', to: deal.corporation_id ? `/corporations/${deal.corporation_id}` : undefined },
+    owner: { label: 'Responsável', value: deal.owner_name || '—' },
+    tags: { label: 'Etiquetas', value: deal.tags.map(t => t.name).join(', ') || '—' }
+  }
+  return [
+    ...standard.filter(r => r.is_important).map(r => standardRows[r.key]),
+    ...dealFields.value.filter(f => f.is_important).map(f => ({ label: f.name, value: formatFieldValue(f, deal.custom_fields[f.key], id => data.value?.member_names[id]) }))
+  ]
+})
 
 const editOpen = ref(false)
 const editFocus = ref<'value'>()

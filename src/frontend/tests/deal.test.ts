@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatMoney } from '~/utils/format'
 import DealPage from '~/pages/deals/[id].vue'
 
 const { request, toastAdd, route, navigate } = vi.hoisted(() => ({
@@ -44,7 +45,8 @@ const DEAL = {
   owner_name: 'Bia',
   tags: [{ id: 1, name: 'Quente', color: '#ef4444' }],
   closed_at: null,
-  created_at: '2026-12-10T12:00:00Z'
+  created_at: '2026-12-10T12:00:00Z',
+  custom_fields: {}
 }
 
 function activity(id: number, overrides: Record<string, unknown> = {}) {
@@ -68,6 +70,16 @@ function activity(id: number, overrides: Record<string, unknown> = {}) {
 let ACTIVITIES: ReturnType<typeof activity>[] = []
 let STAGE_HISTORY: { stage_id: number, entered_at: string }[] = []
 
+const field = (id: number, entity: string, key: string, name: string, extra: Record<string, unknown> = {}) =>
+  ({ id, entity, key, name, field_type: 'text', position: id, options: [], group_id: null, is_important: false, is_required: false, all_stages: true, stage_ids: [], ...extra })
+const standardRules = (important: string[] = []) =>
+  ['value', 'person', 'corporation', 'owner', 'tags'].map(key => ({ key, is_important: important.includes(key), is_required: false, all_stages: true, stage_ids: [] }))
+let FIELDS: ReturnType<typeof field>[] = []
+let STANDARD = standardRules()
+let PERSON_VALUES: Record<string, unknown> = {}
+let CORPORATION_VALUES: Record<string, unknown> = {}
+const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results })
+
 function mockApi(
   patch = vi.fn((_url: string, opts: { body: Record<string, unknown> }) => ({ ...DEAL, ...opts.body })),
   deal: Record<string, unknown> = DEAL
@@ -79,6 +91,11 @@ function mockApi(
     if (url === '/companies/c1/deals/5') return deal
     if (url === '/companies/c1/deals/5/stage-history') return STAGE_HISTORY
     if (url === '/companies/c1/pipelines/7') return PIPELINE
+    if (url === '/companies/c1/custom-fields') return page(FIELDS.filter(f => f.entity === opts!.query!.entity))
+    if (url === '/companies/c1/custom-field-groups') return page([])
+    if (url === '/companies/c1/custom-fields/standard') return STANDARD
+    if (url === '/companies/c1/people/3') return { custom_fields: PERSON_VALUES }
+    if (url === '/companies/c1/corporations/4') return { custom_fields: CORPORATION_VALUES }
     if (url === '/companies/c1/members') return { count: 1, next: null, previous: null, results: [{ user_id: 2, email: 'bia@acme.com', name: 'Bia' }] }
     throw new Error(`unexpected ${url}`)
   })
@@ -111,6 +128,10 @@ describe('deal page', () => {
     clearNuxtData()
     ACTIVITIES = []
     STAGE_HISTORY = []
+    FIELDS = []
+    STANDARD = standardRules()
+    PERSON_VALUES = {}
+    CORPORATION_VALUES = {}
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
   })
 
@@ -331,6 +352,129 @@ describe('deal page', () => {
 
     expect(stageButtons(wrapper)[1]!.attributes('aria-current')).toBe('step')
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível mover o negócio', color: 'error' }))
+  })
+
+  describe('custom fields', () => {
+    const cards = (wrapper: Awaited<ReturnType<typeof mountDeal>>) =>
+      ['deal', 'person', 'corporation'].map(k => wrapper.find(`[data-testid="${k}-custom-fields"]`))
+
+    it('shows important standard and custom fields on top, and keeps them below', async () => {
+      STANDARD = standardRules(['value', 'person', 'tags'])
+      FIELDS = [field(1, 'deal', 'origin', 'Origem', { is_important: true }), field(2, 'deal', 'note', 'Nota', { is_important: true })]
+      mockApi(undefined, { ...DEAL, custom_fields: { origin: 'Indicação' } })
+
+      const wrapper = await mountDeal()
+
+      const card = wrapper.find('[data-testid="important-fields"]')
+      expect(card.text()).toContain('Importante')
+      expect(card.findAll('[data-testid="important-row"]').map(r => r.text())).toEqual([
+        `Valor${formatMoney('15000.00')}`, 'PessoaAna Lima', 'EtiquetasQuente', 'OrigemIndicação', 'Nota—'
+      ])
+      expect(card.find('a').attributes('href')).toBe('/people/3')
+      expect(wrapper.find('[data-testid="deal-details"]').text()).toContain(formatMoney('15000.00'))
+      expect(wrapper.find('[data-testid="deal-custom-fields"]').text()).toContain('Indicação')
+    })
+
+    it('names the member of an important user field', async () => {
+      FIELDS = [field(1, 'deal', 'closer', 'Closer', { is_important: true, field_type: 'user' })]
+      mockApi(undefined, { ...DEAL, custom_fields: { closer: 2 } })
+
+      const wrapper = await mountDeal()
+
+      expect(wrapper.find('[data-testid="important-fields"]').text()).toContain('CloserBia')
+    })
+
+    it('has no important card when nothing is important', async () => {
+      FIELDS = [field(1, 'deal', 'origin', 'Origem')]
+      mockApi()
+
+      const wrapper = await mountDeal()
+
+      expect(wrapper.find('[data-testid="important-fields"]').exists()).toBe(false)
+    })
+
+    it('shows a custom deal field only in its stages', async () => {
+      FIELDS = [
+        field(1, 'deal', 'everywhere', 'Em todas'),
+        field(2, 'deal', 'here', 'Nesta etapa', { all_stages: false, stage_ids: [2], is_important: true }),
+        field(3, 'deal', 'there', 'Outra etapa', { all_stages: false, stage_ids: [3], is_important: true })
+      ]
+      mockApi(undefined, { ...DEAL, custom_fields: { everywhere: 'a', here: 'b', there: 'c' } })
+
+      const wrapper = await mountDeal()
+
+      const text = wrapper.find('[data-testid="deal-custom-fields"]').text()
+      expect(text).toContain('Em todas')
+      expect(text).toContain('Nesta etapa')
+      expect(text).not.toContain('Outra etapa')
+      expect(wrapper.find('[data-testid="important-fields"]').text()).not.toContain('Outra etapa')
+    })
+
+    it('updates the fields shown when the stage changes', async () => {
+      FIELDS = [field(1, 'deal', 'there', 'Outra etapa', { all_stages: false, stage_ids: [3] })]
+      const deal = { ...DEAL, custom_fields: { there: 'c' } }
+      mockApi(vi.fn((_url: string, opts: { body: Record<string, unknown> }) => ({ ...deal, ...opts.body })), deal)
+      const wrapper = await mountDeal()
+      expect(cards(wrapper)[0]!.exists()).toBe(false)
+
+      await stageButtons(wrapper)[2]!.trigger('click')
+      await flushPromises()
+
+      expect(cards(wrapper)[0]!.text()).toContain('Outra etapa')
+    })
+
+    it('shows the person and corporation fields with their values and titles', async () => {
+      FIELDS = [field(1, 'person', 'role', 'Cargo'), field(2, 'corporation', 'size', 'Porte')]
+      PERSON_VALUES = { role: 'Diretora' }
+      CORPORATION_VALUES = { size: 'Grande' }
+      mockApi()
+
+      const wrapper = await mountDeal()
+
+      const [deal, person, corporation] = cards(wrapper)
+      expect(deal!.exists()).toBe(false)
+      expect(person!.text()).toContain('Pessoa · Ana Lima')
+      expect(person!.text()).toContain('Diretora')
+      expect(corporation!.text()).toContain('Empresa · Acme SA')
+      expect(corporation!.text()).toContain('Grande')
+    })
+
+    it('has no person or corporation card without fields or without them on the deal', async () => {
+      FIELDS = [field(1, 'person', 'role', 'Cargo')]
+      mockApi(undefined, { ...DEAL, person_id: null, person_name: null, corporation_id: null, corporation_name: null })
+
+      const wrapper = await mountDeal()
+
+      expect(cards(wrapper).map(c => c.exists())).toEqual([false, false, false])
+      expect(request).not.toHaveBeenCalledWith(expect.stringContaining('/people/'), expect.anything())
+    })
+
+    it('has no corporation card when there are no corporation fields', async () => {
+      FIELDS = [field(1, 'person', 'role', 'Cargo')]
+      PERSON_VALUES = { role: 'Diretora' }
+      mockApi()
+
+      const wrapper = await mountDeal()
+
+      expect(cards(wrapper).map(c => c.exists())).toEqual([false, true, false])
+    })
+
+    it('refetches after a card saves', async () => {
+      FIELDS = [field(1, 'person', 'role', 'Cargo')]
+      PERSON_VALUES = { role: 'Diretora' }
+      const patch = mockApi()
+      const wrapper = await mountDeal()
+      const dealGets = () => request.mock.calls.filter(c => c[0] === '/companies/c1/deals/5' && !c[1]).length
+      const before = dealGets()
+
+      await wrapper.find('[data-testid="person-custom-fields"] [data-testid="field-edit-one"]').trigger('click')
+      await wrapper.find('[data-testid="person-custom-fields"] input').setValue('CEO')
+      await wrapper.find('[data-testid="field-save-one"]').trigger('click')
+      await flushPromises()
+
+      expect(patch).toHaveBeenCalledWith('/companies/c1/people/3', expect.objectContaining({ body: { custom_fields: { role: 'CEO' } } }))
+      expect(dealGets()).toBe(before + 1)
+    })
   })
 })
 

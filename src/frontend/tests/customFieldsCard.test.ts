@@ -33,7 +33,7 @@ const patch = vi.fn()
 let mounted: { unmount: () => void } | undefined
 let saved: ReturnType<typeof vi.fn>
 
-async function mountCard(props: Partial<{ fields: CustomField[], values: Record<string, unknown> }> = {}) {
+async function mountCard(props: Partial<{ title: string, fields: CustomField[], values: Record<string, unknown> }> = {}) {
   saved = vi.fn()
   const wrapper = await mountSuspended(
     defineComponent(() => () => h(UApp, null, () => h(CustomFieldsCard, {
@@ -74,6 +74,14 @@ describe('custom fields card', () => {
     mounted?.unmount()
     mounted = undefined
     document.body.innerHTML = ''
+  })
+
+  it('titles the card Detalhes unless told otherwise', async () => {
+    await mountCard()
+    expect(document.querySelector('h3')!.textContent?.trim()).toBe('Detalhes')
+    mounted?.unmount()
+    await mountCard({ title: 'Pessoa · Ana' })
+    expect(document.querySelector('h3')!.textContent?.trim()).toBe('Pessoa · Ana')
   })
 
   it('shows only the filled fields, formatted, with group counters', async () => {

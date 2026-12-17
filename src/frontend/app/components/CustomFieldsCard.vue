@@ -4,7 +4,7 @@
     <template #header>
       <div class="flex items-center justify-between gap-2">
         <h3 class="text-sm font-semibold text-highlighted">
-          Detalhes
+          {{ title }}
         </h3>
         <div class="flex items-center gap-1">
           <UButton
@@ -89,13 +89,14 @@
 import CollapsibleSection from './CollapsibleSection.vue'
 import type { CustomField, FieldGroup } from '~/utils/customFields'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  title?: string
   fields: CustomField[]
   groups: FieldGroup[]
   values: Record<string, unknown>
   /** URL of the record, PATCHed with `{custom_fields}`. */
   endpoint: string
-}>()
+}>(), { title: 'Detalhes' })
 const emit = defineEmits<{ saved: [] }>()
 
 const api = useApi()
