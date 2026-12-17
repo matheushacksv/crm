@@ -157,6 +157,34 @@ describe('deal page', () => {
     expect(wrapper.find('[data-testid="deal-details"]').text()).toContain('Motivo da perdaPreço')
   })
 
+  it('renames the deal by clicking its title; Esc, blank or unchanged saves nothing', async () => {
+    const patch = mockApi()
+    const wrapper = await mountDeal()
+    const edit = async () => {
+      await wrapper.find('[data-testid="deal-name"]').trigger('click')
+      return wrapper.find('input[aria-label="Título do negócio"]')
+    }
+
+    let input = await edit()
+    await input.setValue('  ')
+    await input.trigger('keydown', { key: 'Enter' })
+    input = await edit()
+    await input.setValue('Outro nome')
+    await input.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('input[aria-label="Título do negócio"]').exists()).toBe(false)
+    expect(patch).not.toHaveBeenCalled()
+
+    input = await edit()
+    expect((input.element as HTMLInputElement).value).toBe(DEAL.name)
+    await input.setValue('Wagner Vinicius - renovação')
+    await input.trigger('keydown', { key: 'Enter' })
+    await input.trigger('blur')
+    await flushPromises()
+
+    expect(patch).toHaveBeenCalledTimes(1)
+    expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { name: 'Wagner Vinicius - renovação' } })
+  })
+
   it('marks the current stage', async () => {
     mockApi()
     const wrapper = await mountDeal()
