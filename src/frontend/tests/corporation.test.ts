@@ -26,8 +26,10 @@ const CORPORATION = {
   tags: [{ id: 1, name: 'Cliente', color: '#00AA00' }],
   phones: [{ number: '+551133334444', type: 'work', is_primary: true }],
   emails: [],
-  created_at: '2026-12-03T15:00:00Z'
+  created_at: '2026-12-03T15:00:00Z',
+  custom_fields: { sector: 'Varejo' }
 }
+const SECTOR = { id: 1, entity: 'corporation', key: 'sector', name: 'Setor', field_type: 'text', position: 0, group_id: null, options: [] }
 
 const ACTIVITIES = [{
   id: 1,
@@ -50,12 +52,14 @@ function page(results: unknown[]) {
   return { count: results.length, next: null, previous: null, results }
 }
 
-function serve({ people = PEOPLE } = {}) {
+function serve({ people = PEOPLE, fields = [SECTOR] as unknown[] } = {}) {
   request.mockImplementation(async (url: string) => {
     if (url === '/companies/c1/corporations/4') return CORPORATION
     if (url === '/companies/c1/activities') return page(ACTIVITIES)
     if (url === '/companies/c1/deals') return page(DEALS)
     if (url === '/companies/c1/people') return page(people)
+    if (url === '/companies/c1/custom-fields') return page(fields)
+    if (url === '/companies/c1/custom-field-groups') return page([])
     throw new Error(`unexpected ${url}`)
   })
 }
@@ -143,6 +147,20 @@ describe('corporation page', () => {
     await openTab('Pessoas')
 
     expect(document.body.textContent).toContain('Nenhuma pessoa nesta empresa.')
+  })
+
+  it('shows the custom fields card only when the corporation has fields', async () => {
+    serve()
+    await mountPage()
+    expect(request).toHaveBeenCalledWith('/companies/c1/custom-fields', { query: { entity: 'corporation', page_size: 100 } })
+    expect(document.body.textContent).toContain('Varejo')
+    mounted?.unmount()
+    document.body.innerHTML = ''
+    clearNuxtData('corporation-4')
+
+    serve({ fields: [] })
+    await mountPage()
+    expect(document.body.textContent).not.toContain('Detalhes')
   })
 
   it('reloads after an activity changes', async () => {

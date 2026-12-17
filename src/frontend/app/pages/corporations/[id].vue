@@ -44,13 +44,24 @@
       <USkeleton v-else-if="status === 'pending'" class="h-40 w-full" />
 
       <div v-else-if="data" class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <EntityDetails
-          :tags="data.corporation.tags"
-          :rows="details"
-          :phones="data.corporation.phones"
-          :emails="data.corporation.emails"
-          data-testid="corporation-details"
-        />
+        <div class="space-y-4">
+          <EntityDetails
+            :tags="data.corporation.tags"
+            :rows="details"
+            :phones="data.corporation.phones"
+            :emails="data.corporation.emails"
+            data-testid="corporation-details"
+          />
+
+          <CustomFieldsCard
+            v-if="data.fields.length"
+            :fields="data.fields"
+            :groups="data.groups"
+            :values="data.corporation.custom_fields"
+            :endpoint="`/companies/${company.id}/corporations/${corporationId}`"
+            @saved="refresh()"
+          />
+        </div>
 
         <UCard>
           <UTabs :items="tabs" variant="link" :ui="{ content: 'pt-2' }">
@@ -94,11 +105,13 @@ import type { EditableCorporation } from '~/components/CorporationEditModal.vue'
 import type { HistoryDeal } from '~/components/DealHistory.vue'
 import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { Activity } from '~/utils/activities'
+import type { CustomField, FieldGroup } from '~/utils/customFields'
 
 interface Corporation extends EditableCorporation {
   owner_name: string | null
   tags: { id: number, name: string, color: string }[]
   created_at: string
+  custom_fields: Record<string, unknown>
 }
 
 interface PersonRow {
@@ -130,13 +143,23 @@ const { data, status, error, refresh } = await useAsyncData(
     const base = `/companies/${company.value.id}`
     // shortcut: shows the first 100 of each; add paging when a corporation has more.
     const query = { corporation_id: corporationId.value, page_size: 100 }
-    const [corporation, activities, deals, people] = await Promise.all([
+    const fieldQuery = { entity: 'corporation', page_size: 100 }
+    const [corporation, activities, deals, people, fields, groups] = await Promise.all([
       api.request<Corporation>(`${base}/corporations/${corporationId.value}`),
       api.request<Page<Activity>>(`${base}/activities`, { query }),
       api.request<Page<HistoryDeal>>(`${base}/deals`, { query }),
-      api.request<Page<PersonRow>>(`${base}/people`, { query })
+      api.request<Page<PersonRow>>(`${base}/people`, { query }),
+      api.request<Page<CustomField>>(`${base}/custom-fields`, { query: fieldQuery }),
+      api.request<Page<FieldGroup>>(`${base}/custom-field-groups`, { query: fieldQuery })
     ])
-    return { corporation, activities: activities.results, deals: deals.results, people: people.results }
+    return {
+      corporation,
+      activities: activities.results,
+      deals: deals.results,
+      people: people.results,
+      fields: fields.results,
+      groups: groups.results
+    }
   },
   { watch: [company] }
 )
