@@ -76,6 +76,7 @@ class TestList:
             "field_type",
             "is_important",
             "required_stage_ids",
+            "group_id",
             "position",
             "options",
             "created_at",

@@ -5,7 +5,13 @@ from django.forms.models import BaseInlineFormSet
 from app.common.admin import DeletedFilter, SoftDeleteAdmin
 from app.common.exceptions import ServiceError
 from app.customfields import services
-from app.customfields.models import OPTION_TYPES, FieldDefinition, FieldOption, StandardDealField
+from app.customfields.models import (
+    OPTION_TYPES,
+    FieldDefinition,
+    FieldGroup,
+    FieldOption,
+    StandardDealField,
+)
 
 
 class OptionInlineFormSet(BaseInlineFormSet):
@@ -190,3 +196,46 @@ class StandardDealFieldAdmin(admin.ModelAdmin):
     def get_readonly_fields(self, request, obj=None):
         base = ("created_at", "updated_at", "deleted_at")
         return (*base, "company", "key") if obj else base
+
+
+class FieldGroupForm(forms.ModelForm):
+    class Meta:
+        model = FieldGroup
+        fields = ("company", "entity", "name")
+
+    def clean_name(self):
+        return self.cleaned_data["name"].strip()
+
+    def clean(self):
+        data = super().clean() or {}
+        company_id = (data.get("company") and data["company"].pk) or self.instance.company_id
+        entity = data.get("entity") or self.instance.entity
+        name = data.get("name")
+        if (
+            name
+            and company_id
+            and entity
+            and services.group_name_taken(company_id, entity, name, exclude_id=self.instance.pk)
+        ):
+            self.add_error("name", services.DUPLICATE_GROUP)
+        return data
+
+
+@admin.register(FieldGroup)
+class FieldGroupAdmin(SoftDeleteAdmin):
+    list_display = ("name", "entity", "company", "position", "deleted_at")
+    search_fields = ("name", "company__name")
+    list_filter = ("company", "entity", DeletedFilter)
+    list_select_related = ("company",)
+    form = FieldGroupForm
+    soft_delete_service = staticmethod(services.soft_delete_group)
+    restore_service = staticmethod(services.restore_group)
+
+    def get_readonly_fields(self, request, obj=None):
+        base = ("position", "created_at", "updated_at", "deleted_at")
+        return (*base, "company", "entity") if obj else base
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            services.prepare_new_group(obj)
+        super().save_model(request, obj, form, change)

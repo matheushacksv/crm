@@ -74,3 +74,32 @@ def test_option_of_another_company_field_is_rejected(company, other_company):
 
 def test_key_is_not_editable():
     assert FieldDefinition._meta.get_field("key").editable is False
+
+
+def test_group_name_unique_alive_case_insensitively(company, other_company):
+    from app.customfields.models import FieldGroup
+
+    FieldGroup.objects.create(company=company, entity="person", name="Contact")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        FieldGroup.objects.create(company=company, entity="person", name="CONTACT")
+    FieldGroup.objects.create(company=company, entity="deal", name="Contact")
+    FieldGroup.objects.create(company=other_company, entity="person", name="Contact")
+    FieldGroup.objects.get(company=company, entity="person").soft_delete()
+    FieldGroup.objects.create(company=company, entity="person", name="Contact")
+
+
+def test_field_group_of_another_company_is_rejected(company, other_company):
+    from app.customfields.models import FieldGroup
+
+    group = FieldGroup.objects.create(company=other_company, entity="person", name="X")
+    with pytest.raises(ValidationError):
+        make_field(company, group=group)
+
+
+def test_group_str_and_field_relation(company):
+    from app.customfields.models import FieldGroup
+
+    group = FieldGroup.objects.create(company=company, entity="person", name="Contact")
+    field = make_field(company, group=group)
+    assert str(group) == "Contact"
+    assert list(group.fields.all()) == [field]
