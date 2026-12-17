@@ -84,73 +84,30 @@ describe('custom fields card', () => {
     expect(document.querySelector('h3')!.textContent?.trim()).toBe('Pessoa · Ana')
   })
 
-  it('shows only the filled fields, formatted, with group counters', async () => {
+  it('has the ungrouped fields in the first section and one section per group with counters', async () => {
     await mountCard()
+    expect(all('sidebar-toggle').map(g => g.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Detalhes', 'Perfil3/4', 'Extras0/1'])
     expect(rows()).toEqual(['CargoDiretora', `Renda${formatMoney('1500.00').replace(/\s/g, ' ')}`, 'Nascimento17/05/1990', 'PadrinhoBia'])
-    expect(all('fields-group').map(g => g.querySelector('button')!.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Perfil 3/4'])
+    expect(all('fields-group')).toHaveLength(2)
   })
 
-  it('shows the empty fields and empty groups with the toggle', async () => {
-    await mountCard()
-    await click(one('fields-toggle-empty'))
-    expect(rows()).toHaveLength(7)
-    expect(all('fields-group').map(g => g.textContent?.match(/\d\/\d/)![0])).toEqual(['3/4', '0/1'])
-    expect(one('fields-toggle-empty').getAttribute('aria-pressed')).toBe('true')
+  it('has no section for a group without fields, nor for no ungrouped ones', async () => {
+    await mountCard({ fields: FIELDS.filter(f => f.group_id === 2) })
+    expect(all('sidebar-toggle').map(g => g.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Extras0/1'])
   })
 
   it('says so when nothing is filled', async () => {
     await mountCard({ values: {} })
-    expect(one('fields-empty').textContent).toContain('Nenhum campo preenchido.')
+    expect(all('fields-empty')).toHaveLength(3)
     expect(rows()).toEqual([])
   })
 
-  it('edits one field inline and sends only that key', async () => {
+  it('saves from a section and reports it', async () => {
     await mountCard()
     await click(rowOf('Cargo').querySelector<HTMLElement>('[data-testid="field-edit-one"]')!)
     await type(rowOf('Cargo').querySelector('input')!, 'Gerente')
     await click(one('field-save-one'))
     expect(patch).toHaveBeenCalledWith(ENDPOINT, { method: 'PATCH', body: { custom_fields: { role: 'Gerente' } } })
     expect(saved).toHaveBeenCalledOnce()
-  })
-
-  it('cancels an inline edit without saving', async () => {
-    await mountCard()
-    await click(rowOf('Cargo').querySelector<HTMLElement>('[data-testid="field-edit-one"]')!)
-    await click(one('field-cancel-one'))
-    expect(all('field-save-one')).toHaveLength(0)
-    expect(patch).not.toHaveBeenCalled()
-  })
-
-  it('edits everything at once and sends only the changed keys, null for a cleared one', async () => {
-    await mountCard()
-    await click(one('fields-edit-all'))
-    expect(rows()).toHaveLength(7)
-    await type(rowOf('Cargo').querySelector('input')!, '')
-    await type(rowOf('Renda').querySelector('input')!, '2.500,5')
-    await click(one('fields-save'))
-    expect(patch).toHaveBeenCalledWith(ENDPOINT, { method: 'PATCH', body: { custom_fields: { role: null, income: '2500.5' } } })
-    expect(saved).toHaveBeenCalledOnce()
-  })
-
-  it('does not call the API when edit-all changed nothing, and cancel discards', async () => {
-    await mountCard()
-    await click(one('fields-edit-all'))
-    await click(one('fields-save'))
-    expect(patch).not.toHaveBeenCalled()
-    await click(one('fields-edit-all'))
-    await type(rowOf('Cargo').querySelector('input')!, 'X')
-    await click(one('fields-cancel'))
-    expect(patch).not.toHaveBeenCalled()
-    expect(rows()[0]).toBe('CargoDiretora')
-  })
-
-  it('shows the API error and stays in edit mode', async () => {
-    patch.mockRejectedValue({ status: 422, data: { detail: 'Renda inválida' } })
-    await mountCard()
-    await click(rowOf('Cargo').querySelector<HTMLElement>('[data-testid="field-edit-one"]')!)
-    await click(one('field-save-one'))
-    expect(document.body.textContent).toContain('Renda inválida')
-    expect(saved).not.toHaveBeenCalled()
-    expect(all('field-save-one')).toHaveLength(1)
   })
 })

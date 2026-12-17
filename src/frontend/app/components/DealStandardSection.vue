@@ -1,0 +1,230 @@
+<!-- The "Negócio" section of the deal page: value, person, corporation, owner and tags (editable), plus stage, status and creation date (read-only). -->
+<template>
+  <SidebarSection
+    v-model:show-empty="showEmpty"
+    title="Negócio"
+    :editing="mode === 'all'"
+    :saving="saving"
+    :error="error"
+    @edit="startEdit('all')"
+    @cancel="mode = null"
+    @save="saveAll"
+  >
+    <dl>
+      <SidebarRow
+        v-for="row in editableRows"
+        :key="row.key"
+        :label="row.label"
+        :editing="mode === 'all'"
+        :editing-one="mode === row.key"
+        :saving="saving"
+        editable
+        @edit="startEdit(row.key)"
+        @save="saveOne(row.key)"
+        @cancel="mode = null"
+      >
+        <template v-if="row.key === 'value'">
+          {{ formatMoney(deal.value) }}
+        </template>
+        <NuxtLink v-else-if="row.key === 'person'" :to="`/people/${deal.person_id}`" class="text-primary hover:underline">
+          {{ deal.person_name }}
+        </NuxtLink>
+        <NuxtLink v-else-if="row.key === 'corporation'" :to="`/corporations/${deal.corporation_id}`" class="text-primary hover:underline">
+          {{ deal.corporation_name }}
+        </NuxtLink>
+        <template v-else-if="row.key === 'owner'">
+          {{ deal.owner_name }}
+        </template>
+        <span v-else class="flex flex-wrap gap-1 text-xs">
+          <span v-for="tag in deal.tags" :key="tag.id" class="inline-flex items-center gap-1 rounded-sm bg-elevated px-1.5 py-0.5 text-default">
+            <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: tag.color }" />
+            {{ tag.name }}
+          </span>
+        </span>
+
+        <template #editor>
+          <UInput
+            v-if="row.key === 'value'"
+            v-model="draft.value"
+            inputmode="decimal"
+            placeholder="0,00"
+            aria-label="Valor"
+            autofocus
+            class="w-full"
+            :color="valueInvalid ? 'error' : undefined"
+          />
+          <template v-else-if="row.key === 'person' || row.key === 'corporation'">
+            <div class="flex gap-1">
+              <ContactPicker
+                v-model="draft[row.key]"
+                :resource="row.key === 'person' ? 'people' : 'corporations'"
+                :placeholder="row.key === 'person' ? 'Buscar ou criar pessoa' : 'Buscar ou criar empresa'"
+              />
+              <UButton
+                v-if="row.key === 'corporation' && draft.corporation && draft.person"
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                aria-label="Remover empresa"
+                data-testid="clear-corporation"
+                @click="draft.corporation = undefined"
+              />
+            </div>
+          </template>
+          <MemberSelect v-else-if="row.key === 'owner'" v-model="draft.owner_id" />
+          <TagSelect v-else v-model="draft.tag_ids" entity="deal" />
+          <p v-if="row.key === 'value' && valueInvalid" class="mt-1 text-xs text-error">
+            Informe um valor válido, ex.: 2.500,75.
+          </p>
+        </template>
+      </SidebarRow>
+
+      <SidebarRow label="Etapa">
+        {{ pipelineName }} · {{ stageName }}
+      </SidebarRow>
+      <SidebarRow label="Status">
+        {{ STATUS_LABELS[deal.status] }}
+      </SidebarRow>
+      <SidebarRow v-if="deal.status === 'lost' && deal.lost_reason" label="Motivo da perda">
+        {{ deal.lost_reason }}
+      </SidebarRow>
+      <SidebarRow v-if="deal.status === 'lost' && deal.lost_note" label="Observação da perda">
+        {{ deal.lost_note }}
+      </SidebarRow>
+      <SidebarRow label="Criado em">
+        {{ formatDate(deal.created_at) }}
+      </SidebarRow>
+    </dl>
+  </SidebarSection>
+</template>
+
+<script setup lang="ts">
+import type { ContactPick } from './ContactPicker.vue'
+
+type Key = 'value' | 'person' | 'corporation' | 'owner' | 'tags'
+
+interface Deal {
+  id: number
+  value: string
+  status: 'open' | 'won' | 'lost'
+  lost_reason: string
+  lost_note: string
+  person_id: number | null
+  person_name: string | null
+  corporation_id: number | null
+  corporation_name: string | null
+  owner_id: number | null
+  owner_name: string | null
+  tags: { id: number, name: string, color: string }[]
+  created_at: string
+}
+
+const STATUS_LABELS = { open: 'Aberto', won: 'Ganho', lost: 'Perdido' }
+const ROWS: { key: Key, label: string }[] = [
+  { key: 'value', label: 'Valor' },
+  { key: 'person', label: 'Pessoa' },
+  { key: 'corporation', label: 'Empresa' },
+  { key: 'owner', label: 'Responsável' },
+  { key: 'tags', label: 'Etiquetas' }
+]
+
+const props = defineProps<{
+  deal: Deal
+  pipelineName: string
+  stageName: string
+  /** Opens the Valor editor when mounted (the funnel links here as `?edit=value`). */
+  editValue?: boolean
+}>()
+const emit = defineEmits<{ saved: [] }>()
+
+const api = useApi()
+const { company } = useCompany()
+
+const showEmpty = ref(false)
+// 'all' edits every editable row; a key edits just that row.
+const mode = ref<'all' | Key | null>(null)
+const saving = ref(false)
+const error = ref('')
+
+function pick(id: number | null, name: string | null): ContactPick | undefined {
+  return id ? { id, name: name ?? '', phones: [], emails: [] } : undefined
+}
+
+function draftFrom(deal: Deal) {
+  return {
+    value: formatMoney(deal.value).replace(/R\$\s*/, ''),
+    person: pick(deal.person_id, deal.person_name),
+    corporation: pick(deal.corporation_id, deal.corporation_name),
+    owner_id: deal.owner_id,
+    tag_ids: deal.tags.map(t => t.id)
+  }
+}
+
+const draft = reactive(draftFrom(props.deal))
+const valueInvalid = computed(() => parseMoney(draft.value) === null)
+
+const filled: Record<Key, () => boolean> = {
+  value: () => Number(props.deal.value) !== 0,
+  person: () => !!props.deal.person_id,
+  corporation: () => !!props.deal.corporation_id,
+  owner: () => !!props.deal.owner_id,
+  tags: () => props.deal.tags.length > 0
+}
+const editableRows = computed(() => ROWS.filter(r => mode.value === 'all' || showEmpty.value || mode.value === r.key || filled[r.key]()))
+
+function startEdit(next: 'all' | Key) {
+  Object.assign(draft, draftFrom(props.deal))
+  error.value = ''
+  mode.value = next
+}
+
+onMounted(() => {
+  if (props.editValue) startEdit('value')
+})
+
+/** The pick's id, creating the record first when it's new; kept on the pick so a retry doesn't repeat it. */
+async function contactId(contact: ContactPick | undefined, resource: 'people' | 'corporations'): Promise<number | null> {
+  if (!contact) return null
+  if (contact.id === null) {
+    const created = await api.request<ContactPick>(`/companies/${company.value!.id}/${resource}`, {
+      method: 'POST',
+      body: { name: contact.name }
+    })
+    contact.id = created.id
+  }
+  return contact.id
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Sends only what changed in the given rows. */
+async function save(keys: Key[]) {
+  if (saving.value || !company.value) return
+  if (keys.includes('value') && valueInvalid.value) return
+  saving.value = true
+  error.value = ''
+  try {
+    const body: Record<string, unknown> = {}
+    const saved = draftFrom(props.deal)
+    if (keys.includes('value') && draft.value !== saved.value) body.value = parseMoney(draft.value)
+    if (keys.includes('person') && draft.person?.id !== saved.person?.id) body.person_id = await contactId(draft.person, 'people')
+    if (keys.includes('corporation') && draft.corporation?.id !== saved.corporation?.id) body.corporation_id = await contactId(draft.corporation, 'corporations')
+    if (keys.includes('owner') && draft.owner_id !== saved.owner_id) body.owner_id = draft.owner_id
+    if (keys.includes('tags') && !same(draft.tag_ids, saved.tag_ids)) body.tag_ids = draft.tag_ids
+    if (Object.keys(body).length) {
+      await api.request(`/companies/${company.value.id}/deals/${props.deal.id}`, { method: 'PATCH', body })
+    }
+    mode.value = null
+    if (Object.keys(body).length) emit('saved')
+  }
+  catch (e) {
+    error.value = apiErrorMessage(e)
+  }
+  finally {
+    saving.value = false
+  }
+}
+
+const saveAll = () => save(ROWS.map(r => r.key))
+const saveOne = (key: Key) => save([key])
+</script>

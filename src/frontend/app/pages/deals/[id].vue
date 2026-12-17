@@ -33,17 +33,6 @@
             aria-label="Voltar ao funil"
           />
         </template>
-        <template #right>
-          <UButton
-            v-if="data"
-            label="Editar"
-            icon="i-lucide-pencil"
-            color="neutral"
-            variant="outline"
-            data-testid="edit-deal"
-            @click="openEdit()"
-          />
-        </template>
       </UDashboardNavbar>
     </template>
 
@@ -160,17 +149,28 @@
               </dl>
             </UCard>
 
-            <EntityDetails :tags="data.deal.tags" :rows="details" data-testid="deal-details" />
+            <UCard :ui="{ body: 'p-0 sm:p-0' }" data-testid="deal-card">
+              <div class="divide-y divide-default">
+                <DealStandardSection
+                  :deal="data.deal"
+                  :pipeline-name="data.pipeline.name"
+                  :stage-name="stageName"
+                  :edit-value="editValue"
+                  data-testid="deal-details"
+                  @saved="refresh()"
+                />
+                <CustomFieldsSections
+                  title="Detalhes"
+                  :fields="dealFields"
+                  :groups="data.deal_groups"
+                  :values="data.deal.custom_fields"
+                  :endpoint="`${baseUrl}/deals/${dealId}`"
+                  always-ungrouped
+                  @saved="refresh()"
+                />
+              </div>
+            </UCard>
 
-            <CustomFieldsCard
-              v-if="dealFields.length"
-              :fields="dealFields"
-              :groups="data.deal_groups"
-              :values="data.deal.custom_fields"
-              :endpoint="`${baseUrl}/deals/${dealId}`"
-              data-testid="deal-custom-fields"
-              @saved="refresh()"
-            />
             <CustomFieldsCard
               v-if="data.deal.person_id && data.person_fields.length"
               :title="`Pessoa · ${data.deal.person_name}`"
@@ -294,13 +294,6 @@
           @confirm="(body) => patchDeal({ status: 'lost', ...body }, 'Não foi possível marcar como perdido')"
         />
 
-        <DealEditModal
-          v-model:open="editOpen"
-          :deal="data.deal"
-          :focus="editFocus"
-          @saved="refresh()"
-        />
-
         <ActivityModal
           v-model:open="activityOpen"
           :deal-id="data.deal.id"
@@ -315,8 +308,6 @@
 </template>
 
 <script setup lang="ts">
-import type { EditableDeal } from '~/components/DealEditModal.vue'
-import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { MovePipeline } from '~/components/DealPipelineModal.vue'
 import type { Activity } from '~/utils/activities'
 import type { StageEntry } from '~/utils/stages'
@@ -334,7 +325,7 @@ interface Pipeline {
   stages: Stage[]
 }
 
-interface Deal extends EditableDeal {
+interface Deal {
   id: number
   name: string
   value: string
@@ -428,39 +419,15 @@ const important = computed((): { label: string, value: string, to?: string }[] =
   ]
 })
 
-const editOpen = ref(false)
-const editFocus = ref<'value'>()
-
-function openEdit(focus?: 'value') {
-  editFocus.value = focus
-  editOpen.value = true
-}
-
 // The funnel's hover summary links its value here as ?edit=value; dropped once used so a reload doesn't reopen it.
+const editValue = route.query.edit === 'value'
 onMounted(() => {
-  if (route.query.edit !== 'value') return
-  openEdit('value')
-  void navigateTo({ query: {} }, { replace: true })
+  if (editValue) void navigateTo({ query: {} }, { replace: true })
 })
 
 useHead({ title: () => `${data.value?.deal.name ?? 'Negócio'} | CRM` })
 
 const stageName = computed(() => data.value?.pipeline.stages.find(s => s.id === data.value?.deal.stage_id)?.name ?? '—')
-
-const details = computed((): DetailRow[] => {
-  if (!data.value) return []
-  const { deal, pipeline } = data.value
-  return [
-    { label: 'Valor', value: formatMoney(deal.value) },
-    { label: 'Status', value: STATUS_LABELS[deal.status] },
-    ...(deal.status === 'lost' && deal.lost_reason ? [{ label: 'Motivo da perda', value: deal.lost_reason }] : []),
-    ...(deal.status === 'lost' && deal.lost_note ? [{ label: 'Observação da perda', value: deal.lost_note }] : []),
-    { label: 'Etapa', value: `${pipeline.name} · ${stageName.value}` },
-    { label: 'Empresa', value: deal.corporation_name, to: `/corporations/${deal.corporation_id}` },
-    { label: 'Pessoa', value: deal.person_name, to: `/people/${deal.person_id}` },
-    { label: 'Criado em', value: formatDate(deal.created_at) }
-  ]
-})
 
 function isReached(stage: Stage): boolean {
   const current = data.value?.pipeline.stages.find(s => s.id === data.value?.deal.stage_id)

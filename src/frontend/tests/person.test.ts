@@ -116,7 +116,7 @@ describe('person page', () => {
     serve()
     await mountPage()
 
-    expect(text('section h3')).toEqual(['Pendentes', 'Concluídas'])
+    expect(text('section:not([data-testid="sidebar-section"]) h3')).toEqual(['Pendentes', 'Concluídas'])
     expect([...document.querySelectorAll('[data-testid="activity-open"]')].map(b => [...b.children].map(c => c.textContent?.trim()))).toEqual([['Ligar', 'Renovação'], ['Enviar proposta', 'Renovação']])
   })
 
