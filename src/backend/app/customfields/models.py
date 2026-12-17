@@ -61,10 +61,13 @@ class FieldDefinition(TenantModel):
     name = models.CharField(max_length=100)
     key = models.SlugField(max_length=50, editable=False)
     field_type = models.CharField(max_length=20, choices=FieldType.choices)
-    # Deal fields only: shown at the top of the deal page / blocks entering a stage
-    # while empty (see `services.missing_required_fields`).
+    # Deal fields only: `is_important` shows it at the top of the deal page; `stages`
+    # (unless `all_stages`) is where it appears; `is_required` blocks entering a stage
+    # where it appears while empty (see `services.missing_required_fields`).
     is_important = models.BooleanField(default=False)
-    required_stages = models.ManyToManyField("pipelines.Stage", blank=True, related_name="+")
+    is_required = models.BooleanField(default=False)
+    all_stages = models.BooleanField(default=True)
+    stages = models.ManyToManyField("pipelines.Stage", blank=True, related_name="+")
     # null = ungrouped. Same company and entity (checked by the services).
     group = models.ForeignKey(
         FieldGroup, null=True, blank=True, on_delete=models.SET_NULL, related_name="fields"
@@ -126,12 +129,15 @@ class StandardDealFieldKey(models.TextChoices):
 
 
 class StandardDealField(TenantModel):
-    """Important / required-in-stages settings of a built-in deal field. Rows are
-    created lazily on first save; a missing row means "not important, no stages"."""
+    """Important / required settings of a built-in deal field (always shown; `stages`
+    only says where it is required). Rows are created lazily on first save; a missing
+    row means "not important, not required"."""
 
     key = models.CharField(max_length=20, choices=StandardDealFieldKey.choices)
     is_important = models.BooleanField(default=False)
-    required_stages = models.ManyToManyField("pipelines.Stage", blank=True, related_name="+")
+    is_required = models.BooleanField(default=False)
+    all_stages = models.BooleanField(default=True)
+    stages = models.ManyToManyField("pipelines.Stage", blank=True, related_name="+")
 
     class Meta:
         ordering = ["company", "pk"]

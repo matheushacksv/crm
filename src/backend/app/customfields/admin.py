@@ -54,17 +54,23 @@ class OptionInline(admin.TabularInline):
 
 def _check_rule(form: forms.ModelForm, data: dict, company_id, entity) -> None:
     """Important / required stages go through the same rule as the API."""
-    if "required_stages" not in data or not (company_id and entity):
+    if "stages" not in data or not (company_id and entity):
         return
+    all_stages = bool(data.get("all_stages"))
     try:
         services.validate_rule(
             company_id=company_id,
             entity=entity,
             is_important=bool(data.get("is_important")),
-            stages=list(data["required_stages"]),
+            is_required=bool(data.get("is_required")),
+            all_stages=all_stages,
+            stages=list(data["stages"]),
         )
     except ServiceError as exc:
         form.add_error(None, exc.detail)
+        return
+    if all_stages:  # "all stages" stores no explicit set
+        data["stages"] = data["stages"].none()
 
 
 class FieldDefinitionForm(forms.ModelForm):
@@ -76,7 +82,9 @@ class FieldDefinitionForm(forms.ModelForm):
             "name",
             "field_type",
             "is_important",
-            "required_stages",
+            "is_required",
+            "all_stages",
+            "stages",
         )
 
     def clean_name(self):
@@ -176,7 +184,7 @@ class FieldOptionAdmin(SoftDeleteAdmin):
 class StandardDealFieldForm(forms.ModelForm):
     class Meta:
         model = StandardDealField
-        fields = ("company", "key", "is_important", "required_stages")
+        fields = ("company", "key", "is_important", "is_required", "all_stages", "stages")
 
     def clean(self):
         data = super().clean() or {}
