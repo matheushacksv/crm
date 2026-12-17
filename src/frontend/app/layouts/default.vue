@@ -79,7 +79,11 @@ const route = useRoute()
 const navItems = computed<NavigationMenuItem[]>(() => [
   { label: 'Negócios', icon: 'i-lucide-kanban', to: '/', active: route.path === '/' || route.path.startsWith('/deals') },
   { label: 'Pessoas', icon: 'i-lucide-users', to: '/people', active: route.path.startsWith('/people') },
-  { label: 'Empresas', icon: 'i-lucide-building-2', to: '/corporations', active: route.path.startsWith('/corporations') }
+  { label: 'Empresas', icon: 'i-lucide-building-2', to: '/corporations', active: route.path.startsWith('/corporations') },
+  // Settings are for those who manage the company.
+  ...(company.value?.role === 'owner' || company.value?.role === 'admin'
+    ? [{ label: 'Configurações', icon: 'i-lucide-settings', to: '/settings/fields', active: route.path.startsWith('/settings') }]
+    : [])
 ])
 
 // An open deal or person belongs to the old company, so go back to the funnel.
