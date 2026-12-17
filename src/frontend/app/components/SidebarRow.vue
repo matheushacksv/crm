@@ -1,6 +1,7 @@
 <!-- A label/value row of a sidebar section. A hover pencil edits just this row (editing-one, with ✓ / ✕); `editing` shows the editor while the whole section is edited. -->
 <template>
-  <div class="group grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-2 py-1" data-testid="field-row">
+  <!-- While editing, the label goes on top so the editor gets the full (narrow) width. -->
+  <div class="group grid gap-x-2 py-1" :class="editing || editingOne ? 'grid-cols-1 gap-y-1' : 'grid-cols-[6.5rem_minmax(0,1fr)]'" data-testid="field-row">
     <dt class="pt-0.5 text-xs text-muted">
       {{ label }}
     </dt>

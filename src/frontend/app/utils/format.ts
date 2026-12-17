@@ -59,3 +59,16 @@ export function timeAgo(iso: string, now = Date.now()): string {
   }
   return 'agora'
 }
+
+/** A site as typed ("empresa.com.br") made into a URL. */
+export function websiteUrl(site: string): string {
+  return /^https?:\/\//.test(site) ? site : `https://${site}`
+}
+
+/** "Av. Paulista, 1000 - sala 5 · Bela Vista · São Paulo/SP · 01310-100" */
+export function formatAddress(c: { street: string, number: string, complement: string, neighborhood: string, city: string, state: string, zip_code: string }): string {
+  const street = [c.street, c.number].filter(Boolean).join(', ') + (c.complement ? ` - ${c.complement}` : '')
+  return [street, c.neighborhood, [c.city, c.state].filter(Boolean).join('/'), c.zip_code && formatZip(c.zip_code)]
+    .filter(Boolean)
+    .join(' · ')
+}

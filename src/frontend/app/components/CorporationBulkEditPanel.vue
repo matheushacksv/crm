@@ -49,7 +49,7 @@
 
         <div class="space-y-2">
           <UCheckbox v-model="on.state" label="UF" data-testid="bulk-on-state" />
-          <USelect v-if="on.state" v-model="state.state" :items="STATES" aria-label="UF" class="w-full" data-testid="bulk-state" />
+          <USelect v-if="on.state" v-model="state.state" :items="STATE_CHOICES" aria-label="UF" class="w-full" data-testid="bulk-state" />
         </div>
 
         <BulkCustomFields v-model="custom" entity="corporation" />
@@ -87,9 +87,6 @@ const TEXT_FIELDS = [
   { key: 'neighborhood', label: 'Bairro', placeholder: '' },
   { key: 'city', label: 'Cidade', placeholder: '' }
 ] as const
-// USelect can't hold '' as an item value: "no state" is 'none' and is sent as ''.
-const NO_STATE = 'none'
-const STATES = [{ value: NO_STATE, label: '—' }, ...STATE_ITEMS]
 
 const props = defineProps<{ count: number, selection: object }>()
 const emit = defineEmits<{ saved: [] }>()

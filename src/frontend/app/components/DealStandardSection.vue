@@ -35,12 +35,7 @@
         <template v-else-if="row.key === 'owner'">
           {{ deal.owner_name }}
         </template>
-        <span v-else class="flex flex-wrap gap-1 text-xs">
-          <span v-for="tag in deal.tags" :key="tag.id" class="inline-flex items-center gap-1 rounded-sm bg-elevated px-1.5 py-0.5 text-default">
-            <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: tag.color }" />
-            {{ tag.name }}
-          </span>
-        </span>
+        <TagChips v-else :tags="deal.tags" />
 
         <template #editor>
           <UInput
