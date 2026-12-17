@@ -1,8 +1,14 @@
-<!-- Creates or edits a custom field: name, type (fixed once created) and, for option types, its options in order. -->
+<!-- Creates or edits a custom field: name, type (fixed once created), its options in order (option types) and, on deals, important / required and the stages where it appears. -->
 <template>
-  <UModal v-model:open="open" :title="field ? 'Editar campo' : 'Novo campo'">
+  <UModal v-model:open="open" :title="field ? 'Editar campo' : 'Novo campo'" :ui="{ content: entity === 'deal' ? 'sm:max-w-3xl' : undefined }">
     <template #body>
-      <div class="space-y-4">
+      <FieldRulesLayout
+        v-model:important="important"
+        v-model:stages="stages"
+        v-model:required="required"
+        :rules="entity === 'deal'"
+        :pipelines="pipelines"
+      >
         <UAlert
           v-if="errorMessage"
           color="error"
@@ -42,7 +48,7 @@
             />
           </div>
         </UFormField>
-      </div>
+      </FieldRulesLayout>
     </template>
 
     <template #footer>
@@ -55,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{ entity: FieldEntity, field: CustomField | null }>()
+const props = defineProps<{ entity: FieldEntity, field: CustomField | null, pipelines: RulePipeline[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 
@@ -65,6 +71,9 @@ const { company } = useCompany()
 const name = ref('')
 const fieldType = ref<FieldType>('text')
 const options = ref<{ id: number | null, label: string }[]>([])
+const important = ref(false)
+const stages = ref<number[]>([])
+const required = ref(false)
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -74,6 +83,9 @@ watch(open, (isOpen) => {
   name.value = props.field?.name ?? ''
   fieldType.value = props.field?.field_type ?? 'text'
   options.value = props.field?.options.map(o => ({ id: o.id, label: o.label })) ?? [{ id: null, label: '' }]
+  important.value = props.field?.is_important ?? false
+  required.value = props.field?.is_required ?? false
+  stages.value = checkedStages(props.field ?? undefined, props.pipelines)
   errorMessage.value = ''
 }, { immediate: true })
 
@@ -81,16 +93,18 @@ async function save() {
   const labels = options.value.map(o => ({ ...o, label: o.label.trim() })).filter(o => o.label)
   if (!name.value.trim()) errorMessage.value = 'Informe o nome.'
   else if (hasOptions(fieldType.value) && !labels.length) errorMessage.value = 'Informe ao menos uma opção.'
+  else if (props.entity === 'deal' && !stages.value.length) errorMessage.value = 'Escolha ao menos uma etapa.'
   else errorMessage.value = ''
   if (errorMessage.value || !company.value) return
 
+  const rules = props.entity === 'deal' ? rulesBody(important.value, required.value, stages.value, props.pipelines) : {}
   saving.value = true
   try {
     const base = `/companies/${company.value.id}/custom-fields`
     if (props.field) {
       await api.request(`${base}/${props.field.id}`, {
         method: 'PATCH',
-        body: { name: name.value.trim(), ...(hasOptions(fieldType.value) && { options: labels }) }
+        body: { name: name.value.trim(), ...rules, ...(hasOptions(fieldType.value) && { options: labels }) }
       })
     } else {
       await api.request(base, {
@@ -99,7 +113,8 @@ async function save() {
           entity: props.entity,
           name: name.value.trim(),
           field_type: fieldType.value,
-          options: hasOptions(fieldType.value) ? labels.map(o => o.label) : []
+          options: hasOptions(fieldType.value) ? labels.map(o => o.label) : [],
+          ...rules
         }
       })
     }

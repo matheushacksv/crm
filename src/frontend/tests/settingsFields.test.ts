@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import USelect from '@nuxt/ui/components/Select.vue'
+import USwitch from '@nuxt/ui/components/Switch.vue'
 import { UApp } from '#components'
 import SettingsFieldsPage from '~/pages/settings/fields.vue'
 import SettingsPage from '~/pages/settings.vue'
@@ -11,20 +12,41 @@ const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi
 mockNuxtImport('useApi', () => () => ({ request }))
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 
-const PROPOSAL = { id: 1, entity: 'deal', key: 'proposal', name: 'Data da proposta', field_type: 'date', position: 0, options: [] }
+const PROPOSAL = { id: 1, entity: 'deal', key: 'proposal', name: 'Data da proposta', field_type: 'date', position: 0, options: [], is_important: false, is_required: false, all_stages: true, stage_ids: [] }
 const SOURCE = {
-  id: 2, entity: 'deal', key: 'source', name: 'Origem', field_type: 'single_option', position: 1,
+  id: 2, entity: 'deal', key: 'source', name: 'Origem', field_type: 'single_option', position: 1, is_important: true, is_required: true, all_stages: false, stage_ids: [71],
   options: [{ id: 21, label: 'Site' }, { id: 22, label: 'Indicação' }]
 }
 
+const PIPELINES = [{ id: 7, name: 'Vendas', stages: [{ id: 71, name: 'Proposta' }, { id: 72, name: 'Fechamento' }] }]
+const STANDARD = [
+  { key: 'value', is_important: true, is_required: true, all_stages: false, stage_ids: [72] },
+  ...['person', 'corporation', 'owner', 'tags'].map(key => ({ key, is_important: false, is_required: false, all_stages: true, stage_ids: [] }))
+]
+
 const write = vi.fn()
+const page = <T>(results: T[]) => ({ count: results.length, next: null, previous: null, results })
 
 function serve(fields = [PROPOSAL, SOURCE]) {
   request.mockImplementation(async (url: string, opts?: { method?: string }) => {
     if (opts?.method) return write(url, opts)
-    return { count: fields.length, next: null, previous: null, results: fields }
+    if (url.endsWith('/pipelines')) return page(PIPELINES)
+    if (url.endsWith('/custom-fields/standard')) return STANDARD
+    return page(fields)
   })
 }
+
+// UCheckbox may put the test id on its button or on a wrapper.
+const buttonOf = (el: HTMLElement) => el.matches('button') ? el : el.querySelector<HTMLElement>('button')!
+const box = (testid: string, index: number) => buttonOf(all(testid)[index]!)
+const checked = (testid: string) => all(testid).map((el) => {
+  const state = buttonOf(el).getAttribute('aria-checked')
+  return state === 'mixed' ? 'indeterminate' : state === 'true'
+})
+const switchOf = (wrapper: { findAllComponents: typeof import('@vue/test-utils').VueWrapper.prototype.findAllComponents }, testid: string) =>
+  wrapper.findAllComponents(USwitch).find(s => s.vm.$attrs['data-testid'] === testid)!
+const rowsOf = (testid: string) => [...document.querySelectorAll(`[data-testid="${testid}"] tbody tr`)]
+  .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent?.trim()))
 
 let mounted: { unmount: () => void } | undefined
 
@@ -54,6 +76,7 @@ describe('custom fields settings', () => {
     serve()
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
     clearNuxtData('settings-fields')
+    clearNuxtData('settings-deal-rules')
   })
 
   afterEach(() => {
@@ -89,7 +112,7 @@ describe('custom fields settings', () => {
 
     expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields', {
       method: 'POST',
-      body: { entity: 'deal', name: 'Segmento', field_type: 'multiple_options', options: ['Varejo'] }
+      body: { entity: 'deal', name: 'Segmento', field_type: 'multiple_options', options: ['Varejo'], is_important: false, is_required: false, all_stages: true, stage_ids: [] }
     })
   })
 
@@ -117,14 +140,14 @@ describe('custom fields settings', () => {
     await click(all('field-save')[0]!)
     expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/2', {
       method: 'PATCH',
-      body: { name: 'Origem do lead', options: [{ id: 22, label: 'Indicação' }] }
+      body: { name: 'Origem do lead', is_important: true, is_required: true, all_stages: false, stage_ids: [71], options: [{ id: 22, label: 'Indicação' }] }
     })
 
     write.mockRejectedValueOnce(Object.assign(new Error('409'), { status: 409, data: { detail: 'A field with this name already exists.' } }))
     await click(all('field-edit')[0]!)
     await click(all('field-save')[0]!)
     expect(all('field-error')[0]!.textContent).toContain('A field with this name already exists.')
-    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-fields/1', { method: 'PATCH', body: { name: 'Data da proposta' } })
+    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-fields/1', { method: 'PATCH', body: { name: 'Data da proposta', is_important: false, is_required: false, all_stages: true, stage_ids: [] } })
   })
 
   it('reorders and deletes after a confirmation', async () => {
@@ -151,12 +174,129 @@ describe('custom fields settings', () => {
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível reordenar', color: 'error' }))
   })
 
+  it('shows the standard fields and the deal rules', async () => {
+    await mountPage()
+
+    expect(rowsOf('standard-table').map(r => r.slice(0, 4))).toEqual([
+      ['Nome', 'Texto', '—', 'Sempre'],
+      ['Funil e etapa', 'Etapa', '—', 'Sempre'],
+      ['Valor', 'Valor (R$)', '', 'Vendas › Fechamento'],
+      ['Pessoa', 'Pessoa', '—', '—'],
+      ['Empresa', 'Empresa', '—', '—'],
+      ['Responsável', 'Usuário', '—', '—'],
+      ['Etiquetas', 'Etiquetas', '—', '—']
+    ])
+    expect(document.querySelector('[data-testid="standard-table"] [aria-label="Importante"]')).not.toBeNull()
+    expect(rowsOf('fields-table').map(r => r.slice(3, 6))).toEqual([['—', '—', 'Todas'], ['', 'Sim', 'Vendas › Proposta']])
+    expect(all('standard-edit')).toHaveLength(5)
+  })
+
+  it('asks a standard field for its required stages, all checked at first', async () => {
+    const wrapper = await mountPage()
+    await click(all('standard-edit')[1]!)
+    expect(all('stage-option')).toHaveLength(0)
+
+    switchOf(wrapper, 'field-required').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(checked('stage-option')).toEqual([true, true])
+    await click(box('stage-pipeline', 0))
+    expect(checked('stage-option')).toEqual([false, false])
+    await click(all('standard-save')[0]!)
+    expect(all('standard-error')[0]!.textContent).toContain('Escolha ao menos uma etapa.')
+    expect(write).not.toHaveBeenCalled()
+
+    await click(box('stage-option', 1))
+    expect(checked('stage-all')).toEqual(['indeterminate'])
+    switchOf(wrapper, 'field-required').vm.$emit('update:modelValue', false)
+    await flushPromises()
+    switchOf(wrapper, 'field-required').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(checked('stage-option')).toEqual([true, true])
+    await click(all('standard-save')[0]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/standard/person', {
+      method: 'PATCH',
+      body: { is_important: false, is_required: true, all_stages: true, stage_ids: [] }
+    })
+  })
+
+  it('picks where a custom deal field appears, apart from Obrigatório', async () => {
+    const wrapper = await mountPage()
+    await click(all('field-edit')[0]!)
+    expect(checked('stage-all')).toEqual([true])
+
+    await click(box('stage-all', 0))
+    expect(checked('stage-option')).toEqual([false, false])
+    await click(all('field-save')[0]!)
+    expect(all('field-error')[0]!.textContent).toContain('Escolha ao menos uma etapa.')
+
+    await click(box('stage-option', 0))
+    switchOf(wrapper, 'field-required').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(checked('stage-option')).toEqual([true, false])
+    await click(all('field-save')[0]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/1', {
+      method: 'PATCH',
+      body: { name: 'Data da proposta', is_important: false, is_required: true, all_stages: false, stage_ids: [71] }
+    })
+  })
+
+  it('lists the standard fields of people without rules', async () => {
+    await mountPage()
+    const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes('Pessoas'))!
+    tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    await flushPromises()
+
+    expect(rowsOf('standard-table').map(r => r[0])).toContain('CPF')
+    expect(document.querySelector('[data-testid="standard-table"] thead')!.textContent).not.toContain('Importante')
+    expect(all('standard-edit')).toHaveLength(0)
+  })
+
+  it('sets the rules of a standard field', async () => {
+    const wrapper = await mountPage()
+
+    await click(all('standard-edit')[0]!)
+    expect(checked('stage-option')).toEqual([false, true])
+    expect(checked('stage-pipeline')).toEqual(['indeterminate'])
+    switchOf(wrapper, 'field-important').vm.$emit('update:modelValue', false)
+    await click(box('stage-option', 0))
+    expect(checked('stage-pipeline')).toEqual([true])
+    await click(all('standard-save')[0]!)
+
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/standard/value', {
+      method: 'PATCH',
+      body: { is_important: false, is_required: true, all_stages: true, stage_ids: [] }
+    })
+
+    write.mockRejectedValueOnce(new Error('boom'))
+    await click(all('standard-edit')[1]!)
+    await click(all('standard-save')[0]!)
+    expect(all('standard-error')[0]!.textContent).toContain(UNKNOWN_MESSAGE)
+  })
+
+  it('sends no rules for people fields', async () => {
+    const wrapper = await mountPage()
+    const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes('Pessoas'))!
+    tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    await flushPromises()
+
+    await click(all('field-new')[0]!)
+    expect(wrapper.findAllComponents(USwitch).some(s => s.vm.$attrs['data-testid'] === 'field-important')).toBe(false)
+    await type(all('field-name')[0]!, 'Apelido')
+    await click(all('field-save')[0]!)
+
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields', {
+      method: 'POST',
+      body: { entity: 'person', name: 'Apelido', field_type: 'text', options: [] }
+    })
+  })
+
   it('is read-only for members', async () => {
     useCompany().company.value = { id: 'c1', name: 'Acme', role: 'member' }
     await mountPage()
 
     expect(all('field-new')).toHaveLength(0)
     expect(all('field-edit')).toHaveLength(0)
+    expect(all('standard-edit')).toHaveLength(0)
   })
 
   it('shows the API error', async () => {
