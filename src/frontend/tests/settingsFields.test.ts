@@ -12,9 +12,9 @@ const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi
 mockNuxtImport('useApi', () => () => ({ request }))
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 
-const PROPOSAL = { id: 1, entity: 'deal', key: 'proposal', name: 'Data da proposta', field_type: 'date', position: 0, options: [], is_important: false, is_required: false, all_stages: true, stage_ids: [] }
+const PROPOSAL = { id: 1, entity: 'deal', key: 'proposal', name: 'Data da proposta', field_type: 'date', position: 0, options: [], group_id: null, is_important: false, is_required: false, all_stages: true, stage_ids: [] }
 const SOURCE = {
-  id: 2, entity: 'deal', key: 'source', name: 'Origem', field_type: 'single_option', position: 1, is_important: true, is_required: true, all_stages: false, stage_ids: [71],
+  id: 2, entity: 'deal', key: 'source', name: 'Origem', field_type: 'single_option', position: 1, group_id: null, is_important: true, is_required: true, all_stages: false, stage_ids: [71],
   options: [{ id: 21, label: 'Site' }, { id: 22, label: 'Indicação' }]
 }
 
@@ -27,9 +27,10 @@ const STANDARD = [
 const write = vi.fn()
 const page = <T>(results: T[]) => ({ count: results.length, next: null, previous: null, results })
 
-function serve(fields = [PROPOSAL, SOURCE]) {
+function serve(fields: object[] = [PROPOSAL, SOURCE], groups: object[] = []) {
   request.mockImplementation(async (url: string, opts?: { method?: string }) => {
     if (opts?.method) return write(url, opts)
+    if (url.endsWith('/custom-field-groups')) return page(groups)
     if (url.endsWith('/pipelines')) return page(PIPELINES)
     if (url.endsWith('/custom-fields/standard')) return STANDARD
     return page(fields)
@@ -88,6 +89,7 @@ describe('custom fields settings', () => {
     await mountPage()
 
     expect(request).toHaveBeenCalledWith('/companies/c1/custom-fields', { query: { entity: 'deal', page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/custom-field-groups', { query: { entity: 'deal', page_size: 100 } })
     const rows = [...document.querySelectorAll('[data-testid="fields-table"] tbody tr')].map(tr =>
       [...tr.querySelectorAll('td')].slice(0, 3).map(td => td.textContent?.trim()))
     expect(rows).toEqual([['Data da proposta', 'Data', '—'], ['Origem', 'Opção única', 'Site, Indicação']])
@@ -95,7 +97,7 @@ describe('custom fields settings', () => {
     const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes('Pessoas'))!
     tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
     await flushPromises()
-    expect(request).toHaveBeenLastCalledWith('/companies/c1/custom-fields', { query: { entity: 'person', page_size: 100 } })
+    expect(request).toHaveBeenCalledWith('/companies/c1/custom-fields', { query: { entity: 'person', page_size: 100 } })
   })
 
   it('creates a field with options', async () => {
@@ -112,7 +114,7 @@ describe('custom fields settings', () => {
 
     expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields', {
       method: 'POST',
-      body: { entity: 'deal', name: 'Segmento', field_type: 'multiple_options', options: ['Varejo'], is_important: false, is_required: false, all_stages: true, stage_ids: [] }
+      body: { entity: 'deal', name: 'Segmento', field_type: 'multiple_options', group_id: null, options: ['Varejo'], is_important: false, is_required: false, all_stages: true, stage_ids: [] }
     })
   })
 
@@ -140,14 +142,14 @@ describe('custom fields settings', () => {
     await click(all('field-save')[0]!)
     expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/2', {
       method: 'PATCH',
-      body: { name: 'Origem do lead', is_important: true, is_required: true, all_stages: false, stage_ids: [71], options: [{ id: 22, label: 'Indicação' }] }
+      body: { name: 'Origem do lead', group_id: null, is_important: true, is_required: true, all_stages: false, stage_ids: [71], options: [{ id: 22, label: 'Indicação' }] }
     })
 
     write.mockRejectedValueOnce(Object.assign(new Error('409'), { status: 409, data: { detail: 'A field with this name already exists.' } }))
     await click(all('field-edit')[0]!)
     await click(all('field-save')[0]!)
     expect(all('field-error')[0]!.textContent).toContain('A field with this name already exists.')
-    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-fields/1', { method: 'PATCH', body: { name: 'Data da proposta', is_important: false, is_required: false, all_stages: true, stage_ids: [] } })
+    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-fields/1', { method: 'PATCH', body: { name: 'Data da proposta', group_id: null, is_important: false, is_required: false, all_stages: true, stage_ids: [] } })
   })
 
   it('reorders and deletes after a confirmation', async () => {
@@ -236,7 +238,7 @@ describe('custom fields settings', () => {
     await click(all('field-save')[0]!)
     expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/1', {
       method: 'PATCH',
-      body: { name: 'Data da proposta', is_important: false, is_required: true, all_stages: false, stage_ids: [71] }
+      body: { name: 'Data da proposta', group_id: null, is_important: false, is_required: true, all_stages: false, stage_ids: [71] }
     })
   })
 
@@ -286,8 +288,79 @@ describe('custom fields settings', () => {
 
     expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields', {
       method: 'POST',
-      body: { entity: 'person', name: 'Apelido', field_type: 'text', options: [] }
+      body: { entity: 'person', name: 'Apelido', field_type: 'text', group_id: null, options: [] }
     })
+  })
+
+  it('shows ungrouped fields first, then one block per group', async () => {
+    const OFFER = { ...PROPOSAL, id: 3, key: 'offer', name: 'Oferta', position: 2, group_id: 9 }
+    serve([PROPOSAL, { ...SOURCE, group_id: 9 }, OFFER], [{ id: 9, entity: 'deal', name: 'Proposta', position: 0 }, { id: 10, entity: 'deal', name: 'Vazio', position: 1 }])
+    await mountPage()
+
+    expect(rowsOf('fields-table').map(r => r[0])).toEqual(['Data da proposta'])
+    expect(all('group').map(g => g.querySelector('h3')!.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Proposta (2)', 'Vazio (0)'])
+    expect(rowsOf('group-table').map(r => r[0])).toEqual(['Origem', 'Oferta', 'Nenhum campo neste grupo.'])
+
+    // Moving "Oferta" up inside its group swaps it with "Origem" in the entity's order.
+    await click(all('field-up')[2]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/order', { method: 'PUT', body: { entity: 'deal', field_ids: [1, 3, 2] } })
+
+    await click(all('group-down')[0]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-field-groups/order', { method: 'PUT', body: { entity: 'deal', group_ids: [10, 9] } })
+    expect(all('group-up')[0]!.hasAttribute('disabled')).toBe(true)
+
+    await click(all('group-delete')[1]!)
+    expect(all('group-delete')[1]!.textContent).toContain('Confirmar exclusão')
+    await click(all('group-delete')[1]!)
+    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-field-groups/10', { method: 'DELETE' })
+  })
+
+  it('hides the ungrouped table when every field is in a group', async () => {
+    serve([{ ...PROPOSAL, group_id: 9 }], [{ id: 9, entity: 'deal', name: 'Proposta', position: 0 }])
+    await mountPage()
+
+    expect(all('fields-table')).toHaveLength(0)
+    expect(rowsOf('group-table').map(r => r[0])).toEqual(['Data da proposta'])
+  })
+
+  it('creates and renames groups', async () => {
+    serve([PROPOSAL], [{ id: 9, entity: 'deal', name: 'Proposta', position: 0 }])
+    await mountPage()
+
+    await click(all('group-new')[0]!)
+    await click(all('group-save')[0]!)
+    expect(all('group-error')[0]!.textContent).toContain('Informe o nome.')
+    await type(all('group-name')[0]!, ' Onboarding ')
+    await click(all('group-save')[0]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-field-groups', { method: 'POST', body: { entity: 'deal', name: 'Onboarding' } })
+
+    await click(all('group-rename')[0]!)
+    expect((all('group-name')[0] as HTMLInputElement).value).toBe('Proposta')
+    await type(all('group-name')[0]!, 'Proposta comercial')
+    write.mockRejectedValueOnce(new Error('boom'))
+    await click(all('group-save')[0]!)
+    expect(all('group-error')[0]!.textContent).toContain(UNKNOWN_MESSAGE)
+    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-field-groups/9', { method: 'PATCH', body: { name: 'Proposta comercial' } })
+  })
+
+  it('puts a field in a group and takes it out', async () => {
+    serve([{ ...PROPOSAL, group_id: 9 }], [{ id: 9, entity: 'deal', name: 'Proposta', position: 0 }])
+    const wrapper = await mountPage()
+    const groupSelect = () => wrapper.findAllComponents(USelect).find(s => s.vm.$attrs['data-testid'] === 'field-group')!
+
+    await click(all('field-edit')[0]!)
+    expect(groupSelect().props('modelValue')).toBe(9)
+    groupSelect().vm.$emit('update:modelValue', 'none')
+    await flushPromises()
+    await click(all('field-save')[0]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/1', expect.objectContaining({ body: expect.objectContaining({ group_id: null }) }))
+
+    await click(all('field-new')[0]!)
+    await type(all('field-name')[0]!, 'Desconto')
+    groupSelect().vm.$emit('update:modelValue', 9)
+    await flushPromises()
+    await click(all('field-save')[0]!)
+    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-fields', expect.objectContaining({ body: expect.objectContaining({ name: 'Desconto', group_id: 9 }) }))
   })
 
   it('is read-only for members', async () => {
@@ -297,6 +370,7 @@ describe('custom fields settings', () => {
     expect(all('field-new')).toHaveLength(0)
     expect(all('field-edit')).toHaveLength(0)
     expect(all('standard-edit')).toHaveLength(0)
+    expect(all('group-new')).toHaveLength(0)
   })
 
   it('shows the API error', async () => {

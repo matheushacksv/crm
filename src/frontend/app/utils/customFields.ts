@@ -14,10 +14,18 @@ export interface CustomField {
   field_type: FieldType
   position: number
   options: FieldOption[]
+  group_id: number | null
   is_important: boolean
   is_required: boolean
   all_stages: boolean
   stage_ids: number[]
+}
+
+export interface FieldGroup {
+  id: number
+  entity: FieldEntity
+  name: string
+  position: number
 }
 
 // Deal fields only. Important ones go to the top of the deal page. The stages (`all_stages` or `stage_ids`) are
