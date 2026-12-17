@@ -1,45 +1,34 @@
 <template>
-  <UDashboardPanel id="settings-fields">
-    <template #header>
-      <UDashboardNavbar title="Campos personalizados">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-        <template v-if="canManage" #right>
-          <UButton label="Novo campo" icon="i-lucide-plus" size="sm" data-testid="field-new" @click="openModal(null)" />
-        </template>
-      </UDashboardNavbar>
-      <UDashboardToolbar>
-        <UTabs v-model="entity" :items="FIELD_ENTITIES" :content="false" size="sm" variant="link" />
-      </UDashboardToolbar>
-    </template>
+  <div class="space-y-4">
+    <div class="flex items-center justify-between gap-2">
+      <UTabs v-model="entity" :items="FIELD_ENTITIES" :content="false" size="sm" />
+      <UButton v-if="canManage" label="Novo campo" icon="i-lucide-plus" size="sm" data-testid="field-new" @click="openModal(null)" />
+    </div>
 
-    <template #body>
-      <UAlert
-        v-if="error"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-circle-alert"
-        :description="apiErrorMessage(error)"
-      />
-      <UTable
-        v-else
-        :data="fields ?? []"
-        :columns="columns"
-        :loading="status === 'pending'"
-        empty="Nenhum campo personalizado ainda."
-        data-testid="fields-table"
-      />
+    <UAlert
+      v-if="error"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      :description="apiErrorMessage(error)"
+    />
+    <UTable
+      v-else
+      :data="fields ?? []"
+      :columns="columns"
+      :loading="status === 'pending'"
+      empty="Nenhum campo personalizado ainda."
+      data-testid="fields-table"
+    />
 
-      <CustomFieldModal
-        v-if="company"
-        v-model:open="modal.open"
-        :entity="entity"
-        :field="modal.field"
-        @saved="refresh"
-      />
-    </template>
-  </UDashboardPanel>
+    <CustomFieldModal
+      v-if="company"
+      v-model:open="modal.open"
+      :entity="entity"
+      :field="modal.field"
+      @saved="refresh"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -47,7 +36,7 @@ import type { TableColumn } from '@nuxt/ui'
 import { UButton } from '#components'
 
 defineOptions({ name: 'SettingsFieldsPage' })
-useHead({ title: 'Campos personalizados | CRM' })
+useHead({ title: 'Campos personalizados | Configurações | CRM' })
 
 const api = useApi()
 const toast = useToast()
