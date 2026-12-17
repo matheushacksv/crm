@@ -15,13 +15,18 @@ export interface CustomField {
   position: number
   options: FieldOption[]
   is_important: boolean
-  required_stage_ids: number[]
+  is_required: boolean
+  all_stages: boolean
+  stage_ids: number[]
 }
 
-// Deal fields only: important ones go to the top of the deal page; required ones block entering the stages.
+// Deal fields only. Important ones go to the top of the deal page. The stages (`all_stages` or `stage_ids`) are
+// where a custom field appears, and where a standard field is required; `is_required` blocks entering them empty.
 export interface FieldRules {
   is_important: boolean
-  required_stage_ids: number[]
+  is_required: boolean
+  all_stages: boolean
+  stage_ids: number[]
 }
 
 export type StandardKey = 'value' | 'person' | 'corporation' | 'owner' | 'tags'
@@ -76,9 +81,24 @@ export interface RulePipeline {
   stages: { id: number, name: string }[]
 }
 
+export const allStageIds = (pipelines: RulePipeline[]) => pipelines.flatMap(p => p.stages.map(s => s.id))
+
+/** The checked stages of a rule: every stage when it covers all of them. */
+export const checkedStages = (rules: FieldRules | undefined, pipelines: RulePipeline[]) =>
+  !rules || rules.all_stages ? allStageIds(pipelines) : [...rules.stage_ids]
+
+/** The rule to save from the checked stages: every stage checked means "all", so new stages join too. */
+export function rulesBody(important: boolean, required: boolean, checked: number[], pipelines: RulePipeline[]): FieldRules {
+  const all = allStageIds(pipelines).every(id => checked.includes(id))
+  return { is_important: important, is_required: required, all_stages: all, stage_ids: all ? [] : checked }
+}
+
 /** "Funil › Etapa" names of the given stages, in pipeline/stage order. */
 export const stageNames = (ids: number[], pipelines: RulePipeline[]) =>
   pipelines.flatMap(p => p.stages.filter(s => ids.includes(s.id)).map(s => `${p.name} › ${s.name}`))
+
+export const stagesLabel = (rules: FieldRules, pipelines: RulePipeline[]) =>
+  rules.all_stages ? 'Todas' : stageNames(rules.stage_ids, pipelines).join(', ') || '—'
 
 export const FIELD_ENTITIES: { value: FieldEntity, label: string }[] = [
   { value: 'deal', label: 'Negócios' },

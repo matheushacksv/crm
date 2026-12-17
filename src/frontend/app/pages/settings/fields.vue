@@ -139,25 +139,23 @@ const iconButton = (icon: string, label: string, testid: string, onClick: () => 
 
 const importantCell = (on: boolean | undefined) =>
   on ? h(UIcon, { name: 'i-lucide-star', class: 'size-4 text-primary', 'aria-label': 'Importante' }) : '—'
-const stagesCell = (ids: number[] | undefined) => stageNames(ids ?? [], pipelines.value).join(', ') || '—'
 // The rule columns only exist for deals.
-function ruleColumns<T>(rules: (item: T) => FieldRules | undefined, always: (item: T) => boolean = () => false): TableColumn<T>[] {
-  return entity.value === 'deal'
-    ? [
-        { id: 'important', header: 'Importante', cell: ({ row }) => importantCell(rules(row.original)?.is_important) },
-        {
-          id: 'stages',
-          header: 'Obrigatório nas etapas',
-          cell: ({ row }) => always(row.original) ? 'Sempre' : stagesCell(rules(row.original)?.required_stage_ids)
-        }
-      ]
-    : []
+function dealColumns<T>(columns: TableColumn<T>[]) {
+  return entity.value === 'deal' ? columns : []
+}
+const standardRequired = (field: StandardField) => {
+  if (field.always) return 'Sempre'
+  const rule = ruleOf(field)
+  return rule?.is_required ? stagesLabel(rule, pipelines.value) : '—'
 }
 
 const standardColumns = computed<TableColumn<StandardField>[]>(() => [
   { accessorKey: 'name', header: 'Nome', cell: ({ row }) => h('span', { class: 'text-highlighted' }, row.original.name) },
   { accessorKey: 'type', header: 'Tipo' },
-  ...ruleColumns<StandardField>(ruleOf, f => !!f.always),
+  ...dealColumns<StandardField>([
+    { id: 'important', header: 'Importante', cell: ({ row }) => importantCell(ruleOf(row.original)?.is_important) },
+    { id: 'required', header: 'Obrigatório em', cell: ({ row }) => standardRequired(row.original) }
+  ]),
   {
     id: 'actions',
     header: '',
@@ -172,7 +170,11 @@ const columns = computed<TableColumn<CustomField>[]>(() => [
   { accessorKey: 'name', header: 'Nome', cell: ({ row }) => h('span', { class: 'text-highlighted' }, row.original.name) },
   { accessorKey: 'field_type', header: 'Tipo', cell: ({ row }) => fieldTypeLabel(row.original.field_type) },
   { id: 'options', header: 'Opções', cell: ({ row }) => row.original.options.map(o => o.label).join(', ') || '—' },
-  ...ruleColumns<CustomField>(f => f),
+  ...dealColumns<CustomField>([
+    { id: 'important', header: 'Importante', cell: ({ row }) => importantCell(row.original.is_important) },
+    { id: 'required', header: 'Obrigatório', cell: ({ row }) => row.original.is_required ? 'Sim' : '—' },
+    { id: 'stages', header: 'Aparece em', cell: ({ row }) => stagesLabel(row.original, pipelines.value) }
+  ]),
   {
     id: 'actions',
     header: '',

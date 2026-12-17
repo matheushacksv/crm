@@ -1,5 +1,6 @@
-<!-- Two columns for a deal field: its own inputs (slot), Importante and Obrigatório on the left;
-     the funnels with the stages where it is required on the right. Without `rules`, just the inputs. -->
+<!-- Two columns for a deal field: its own inputs (slot), Importante and Obrigatório on the left; the funnels with
+     their stages on the right: where the field appears (custom fields) or where it is required (standard ones, only
+     while Obrigatório is on). Without `rules`, just the inputs. -->
 <template>
   <div :class="rules ? 'grid gap-6 md:grid-cols-2' : undefined">
     <div class="space-y-4">
@@ -22,9 +23,16 @@
     </div>
 
     <div v-if="rules" class="space-y-4 md:border-l md:border-default md:pl-6" data-testid="field-stages">
-      <p class="text-sm font-medium text-highlighted">Etapas em que é obrigatório</p>
-      <p v-if="!required" class="text-sm text-muted">Ative "Obrigatório" para escolher as etapas.</p>
+      <p class="text-sm font-medium text-highlighted">{{ mode === 'appears' ? 'Etapas em que aparece' : 'Etapas em que é obrigatório' }}</p>
+      <p v-if="mode === 'required' && !required" class="text-sm text-muted">Ative "Obrigatório" para escolher as etapas.</p>
       <template v-else>
+        <UCheckbox
+          :model-value="everyStage"
+          label="Todas as etapas"
+          :ui="{ label: 'font-medium text-highlighted' }"
+          data-testid="stage-all"
+          @update:model-value="stages = $event === true ? allStageIds(pipelines) : []"
+        />
         <div v-for="pipeline in pipelines" :key="pipeline.id" class="space-y-2">
           <UCheckbox
             :model-value="allOf(pipeline)"
@@ -50,15 +58,25 @@
 </template>
 
 <script setup lang="ts">
-withDefaults(defineProps<{ pipelines: RulePipeline[], rules?: boolean }>(), { rules: true })
+const props = withDefaults(
+  defineProps<{ pipelines: RulePipeline[], rules?: boolean, mode?: 'appears' | 'required' }>(),
+  { rules: true, mode: 'appears' }
+)
 const important = defineModel<boolean>('important', { required: true })
 const stages = defineModel<number[]>('stages', { required: true })
 const required = defineModel<boolean>('required', { required: true })
 
+// Standard fields: turning Obrigatório on starts with every stage checked; off clears them.
 function setRequired(on: boolean) {
   required.value = on
-  if (!on) stages.value = []
+  if (props.mode === 'required') stages.value = on ? allStageIds(props.pipelines) : []
 }
+
+const everyStage = computed(() => {
+  const all = allStageIds(props.pipelines)
+  const picked = all.filter(id => stages.value.includes(id)).length
+  return picked === 0 ? false : picked === all.length ? true : 'indeterminate'
+})
 
 const toggle = (id: number, on: boolean) => {
   stages.value = on ? [...stages.value, id] : stages.value.filter(s => s !== id)

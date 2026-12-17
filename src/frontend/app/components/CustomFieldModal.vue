@@ -1,4 +1,4 @@
-<!-- Creates or edits a custom field: name, type (fixed once created), its options in order (option types) and, on deals, the important / required-in-stages settings. -->
+<!-- Creates or edits a custom field: name, type (fixed once created), its options in order (option types) and, on deals, important / required and the stages where it appears. -->
 <template>
   <UModal v-model:open="open" :title="field ? 'Editar campo' : 'Novo campo'" :ui="{ content: entity === 'deal' ? 'sm:max-w-3xl' : undefined }">
     <template #body>
@@ -84,8 +84,8 @@ watch(open, (isOpen) => {
   fieldType.value = props.field?.field_type ?? 'text'
   options.value = props.field?.options.map(o => ({ id: o.id, label: o.label })) ?? [{ id: null, label: '' }]
   important.value = props.field?.is_important ?? false
-  stages.value = [...props.field?.required_stage_ids ?? []]
-  required.value = stages.value.length > 0
+  required.value = props.field?.is_required ?? false
+  stages.value = checkedStages(props.field ?? undefined, props.pipelines)
   errorMessage.value = ''
 }, { immediate: true })
 
@@ -93,11 +93,11 @@ async function save() {
   const labels = options.value.map(o => ({ ...o, label: o.label.trim() })).filter(o => o.label)
   if (!name.value.trim()) errorMessage.value = 'Informe o nome.'
   else if (hasOptions(fieldType.value) && !labels.length) errorMessage.value = 'Informe ao menos uma opção.'
-  else if (required.value && !stages.value.length) errorMessage.value = 'Escolha ao menos uma etapa.'
+  else if (props.entity === 'deal' && !stages.value.length) errorMessage.value = 'Escolha ao menos uma etapa.'
   else errorMessage.value = ''
   if (errorMessage.value || !company.value) return
 
-  const rules = props.entity === 'deal' ? { is_important: important.value, required_stage_ids: stages.value } : {}
+  const rules = props.entity === 'deal' ? rulesBody(important.value, required.value, stages.value, props.pipelines) : {}
   saving.value = true
   try {
     const base = `/companies/${company.value.id}/custom-fields`

@@ -1,4 +1,4 @@
-<!-- Edits the important / required-in-stages settings of a standard deal field. -->
+<!-- Edits the important / required-in-stages settings of a standard deal field (it always appears). -->
 <template>
   <UModal v-model:open="open" :title="field?.name" :ui="{ content: 'sm:max-w-3xl' }">
     <template #body>
@@ -11,7 +11,13 @@
           :description="errorMessage"
           data-testid="standard-error"
         />
-        <FieldRulesLayout v-model:important="important" v-model:stages="stages" v-model:required="required" :pipelines="pipelines">
+        <FieldRulesLayout
+          v-model:important="important"
+          v-model:stages="stages"
+          v-model:required="required"
+          mode="required"
+          :pipelines="pipelines"
+        >
           <UFormField label="Tipo">
             <UInput :model-value="field?.type" disabled class="w-full" />
           </UFormField>
@@ -45,8 +51,8 @@ const errorMessage = ref('')
 watch(open, (isOpen) => {
   if (!isOpen) return
   important.value = props.rule?.is_important ?? false
-  stages.value = [...props.rule?.required_stage_ids ?? []]
-  required.value = stages.value.length > 0
+  required.value = props.rule?.is_required ?? false
+  stages.value = required.value ? checkedStages(props.rule, props.pipelines) : []
   errorMessage.value = ''
 }, { immediate: true })
 
@@ -60,7 +66,8 @@ async function save() {
   try {
     await api.request(`/companies/${company.value.id}/custom-fields/standard/${props.field.key}`, {
       method: 'PATCH',
-      body: { is_important: important.value, required_stage_ids: stages.value }
+      // Not required: keep the default "all stages" so turning it on later starts from all.
+      body: rulesBody(important.value, required.value, required.value ? stages.value : allStageIds(props.pipelines), props.pipelines)
     })
     open.value = false
     emit('saved')
