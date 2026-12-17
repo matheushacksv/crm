@@ -1,39 +1,55 @@
 <template>
-  <div class="space-y-4">
-    <div class="flex items-center justify-between gap-2">
-      <UTabs v-model="entity" :items="FIELD_ENTITIES" :content="false" size="sm" />
-      <UButton v-if="canManage" label="Novo campo" icon="i-lucide-plus" size="sm" data-testid="field-new" @click="openModal(null)" />
-    </div>
+  <div class="space-y-6">
+    <UTabs v-model="entity" :items="FIELD_ENTITIES" :content="false" size="sm" class="w-fit" />
 
-    <UAlert
-      v-if="error"
-      color="error"
-      variant="subtle"
-      icon="i-lucide-circle-alert"
-      :description="apiErrorMessage(error)"
-    />
-    <UTable
-      v-else
-      :data="fields ?? []"
-      :columns="columns"
-      :loading="status === 'pending'"
-      empty="Nenhum campo personalizado ainda."
-      data-testid="fields-table"
-    />
+    <section class="space-y-2">
+      <h2 class="font-semibold text-highlighted">Campos padrão</h2>
+      <UTable :data="STANDARD_FIELDS[entity]" :columns="standardColumns" data-testid="standard-table" />
+    </section>
+
+    <section class="space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-semibold text-highlighted">Campos personalizados</h2>
+        <UButton v-if="canManage" label="Novo campo" icon="i-lucide-plus" size="sm" data-testid="field-new" @click="openModal(null)" />
+      </div>
+      <UAlert
+        v-if="error"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        :description="apiErrorMessage(error)"
+      />
+      <UTable
+        v-else
+        :data="fields ?? []"
+        :columns="columns"
+        :loading="status === 'pending'"
+        empty="Nenhum campo personalizado ainda."
+        data-testid="fields-table"
+      />
+    </section>
 
     <CustomFieldModal
       v-if="company"
       v-model:open="modal.open"
       :entity="entity"
       :field="modal.field"
+      :pipelines="pipelines"
       @saved="refresh"
+    />
+    <StandardFieldModal
+      v-model:open="standardModal.open"
+      :field="standardModal.field"
+      :rule="ruleOf(standardModal.field)"
+      :pipelines="pipelines"
+      @saved="refreshRules"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import { UButton } from '#components'
+import { UButton, UIcon } from '#components'
 
 defineOptions({ name: 'SettingsFieldsPage' })
 useHead({ title: 'Campos personalizados | Configurações | CRM' })
@@ -56,6 +72,28 @@ const { data: fields, status, error, refresh } = await useAsyncData(
   },
   { watch: [company, entity] }
 )
+
+const { data: dealRules, refresh: refreshRules } = await useAsyncData(
+  'settings-deal-rules',
+  async () => {
+    if (!company.value || entity.value !== 'deal') return null
+    const base = `/companies/${company.value.id}`
+    const [pipelines, standard] = await Promise.all([
+      api.request<Page<RulePipeline>>(`${base}/pipelines`, { query: { page_size: 100 } }),
+      api.request<StandardRule[]>(`${base}/custom-fields/standard`)
+    ])
+    return { pipelines: pipelines.results, standard }
+  },
+  { watch: [company, entity] }
+)
+const pipelines = computed(() => dealRules.value?.pipelines ?? [])
+const ruleOf = (field: StandardField | null) => dealRules.value?.standard.find(r => r.key === field?.key)
+
+const standardModal = reactive<{ open: boolean, field: StandardField | null }>({ open: false, field: null })
+function openStandard(field: StandardField) {
+  standardModal.field = field
+  standardModal.open = true
+}
 
 const modal = reactive<{ open: boolean, field: CustomField | null }>({ open: false, field: null })
 function openModal(field: CustomField | null) {
@@ -99,10 +137,42 @@ function remove(field: CustomField) {
 const iconButton = (icon: string, label: string, testid: string, onClick: () => void, disabled = false) =>
   h(UButton, { icon, color: 'neutral', variant: 'ghost', size: 'sm', 'aria-label': label, 'data-testid': testid, disabled: disabled || busy.value, onClick })
 
-const columns: TableColumn<CustomField>[] = [
+const importantCell = (on: boolean | undefined) =>
+  on ? h(UIcon, { name: 'i-lucide-star', class: 'size-4 text-primary', 'aria-label': 'Importante' }) : '—'
+const stagesCell = (ids: number[] | undefined) => stageNames(ids ?? [], pipelines.value).join(', ') || '—'
+// The rule columns only exist for deals.
+function ruleColumns<T>(rules: (item: T) => FieldRules | undefined, always: (item: T) => boolean = () => false): TableColumn<T>[] {
+  return entity.value === 'deal'
+    ? [
+        { id: 'important', header: 'Importante', cell: ({ row }) => importantCell(rules(row.original)?.is_important) },
+        {
+          id: 'stages',
+          header: 'Obrigatório nas etapas',
+          cell: ({ row }) => always(row.original) ? 'Sempre' : stagesCell(rules(row.original)?.required_stage_ids)
+        }
+      ]
+    : []
+}
+
+const standardColumns = computed<TableColumn<StandardField>[]>(() => [
+  { accessorKey: 'name', header: 'Nome', cell: ({ row }) => h('span', { class: 'text-highlighted' }, row.original.name) },
+  { accessorKey: 'type', header: 'Tipo' },
+  ...ruleColumns<StandardField>(ruleOf, f => !!f.always),
+  {
+    id: 'actions',
+    header: '',
+    meta: { class: { td: 'text-right' } },
+    cell: ({ row }) => canManage.value && row.original.key
+      ? iconButton('i-lucide-pencil', `Editar ${row.original.name}`, 'standard-edit', () => openStandard(row.original))
+      : null
+  }
+])
+
+const columns = computed<TableColumn<CustomField>[]>(() => [
   { accessorKey: 'name', header: 'Nome', cell: ({ row }) => h('span', { class: 'text-highlighted' }, row.original.name) },
   { accessorKey: 'field_type', header: 'Tipo', cell: ({ row }) => fieldTypeLabel(row.original.field_type) },
   { id: 'options', header: 'Opções', cell: ({ row }) => row.original.options.map(o => o.label).join(', ') || '—' },
+  ...ruleColumns<CustomField>(f => f),
   {
     id: 'actions',
     header: '',
@@ -126,5 +196,5 @@ const columns: TableColumn<CustomField>[] = [
         ])
       : null
   }
-]
+])
 </script>

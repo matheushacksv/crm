@@ -1,4 +1,4 @@
-<!-- Creates or edits a custom field: name, type (fixed once created) and, for option types, its options in order. -->
+<!-- Creates or edits a custom field: name, type (fixed once created), its options in order (option types) and, on deals, the important / required-in-stages settings. -->
 <template>
   <UModal v-model:open="open" :title="field ? 'Editar campo' : 'Novo campo'">
     <template #body>
@@ -42,6 +42,12 @@
             />
           </div>
         </UFormField>
+        <FieldRulesInputs
+          v-if="entity === 'deal'"
+          v-model:important="important"
+          v-model:stages="stages"
+          :pipelines="pipelines"
+        />
       </div>
     </template>
 
@@ -55,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{ entity: FieldEntity, field: CustomField | null }>()
+const props = defineProps<{ entity: FieldEntity, field: CustomField | null, pipelines: RulePipeline[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 
@@ -65,6 +71,8 @@ const { company } = useCompany()
 const name = ref('')
 const fieldType = ref<FieldType>('text')
 const options = ref<{ id: number | null, label: string }[]>([])
+const important = ref(false)
+const stages = ref<number[]>([])
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -74,6 +82,8 @@ watch(open, (isOpen) => {
   name.value = props.field?.name ?? ''
   fieldType.value = props.field?.field_type ?? 'text'
   options.value = props.field?.options.map(o => ({ id: o.id, label: o.label })) ?? [{ id: null, label: '' }]
+  important.value = props.field?.is_important ?? false
+  stages.value = [...props.field?.required_stage_ids ?? []]
   errorMessage.value = ''
 }, { immediate: true })
 
@@ -84,13 +94,14 @@ async function save() {
   else errorMessage.value = ''
   if (errorMessage.value || !company.value) return
 
+  const rules = props.entity === 'deal' ? { is_important: important.value, required_stage_ids: stages.value } : {}
   saving.value = true
   try {
     const base = `/companies/${company.value.id}/custom-fields`
     if (props.field) {
       await api.request(`${base}/${props.field.id}`, {
         method: 'PATCH',
-        body: { name: name.value.trim(), ...(hasOptions(fieldType.value) && { options: labels }) }
+        body: { name: name.value.trim(), ...rules, ...(hasOptions(fieldType.value) && { options: labels }) }
       })
     } else {
       await api.request(base, {
@@ -99,7 +110,8 @@ async function save() {
           entity: props.entity,
           name: name.value.trim(),
           field_type: fieldType.value,
-          options: hasOptions(fieldType.value) ? labels.map(o => o.label) : []
+          options: hasOptions(fieldType.value) ? labels.map(o => o.label) : [],
+          ...rules
         }
       })
     }
