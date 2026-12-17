@@ -15,6 +15,7 @@
         v-for="row in visibleRows"
         :key="row.key"
         :label="row.label"
+        :stacked="row.key === 'tags'"
         :editing="mode === 'all'"
         :editing-one="mode === row.key"
         :saving="saving"
