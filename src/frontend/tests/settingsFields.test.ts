@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import USelect from '@nuxt/ui/components/Select.vue'
 import { UApp } from '#components'
 import SettingsFieldsPage from '~/pages/settings/fields.vue'
+import SettingsPage from '~/pages/settings.vue'
 
 const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
 
@@ -163,5 +164,14 @@ describe('custom fields settings', () => {
     await mountPage()
 
     expect(document.body.textContent).toContain(UNKNOWN_MESSAGE)
+  })
+})
+
+describe('settings page', () => {
+  it('has a tab per section', async () => {
+    const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(SettingsPage))))
+
+    expect(wrapper.text()).toContain('Configurações')
+    expect(wrapper.find('a[href="/settings/fields"]').text()).toContain('Campos personalizados')
   })
 })
