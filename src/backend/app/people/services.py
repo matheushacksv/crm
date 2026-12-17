@@ -19,13 +19,15 @@ from app.common.contacts import EmailType, PhoneType
 from app.common.exceptions import Conflict, InvalidData, NotFound
 from app.companies.models import Membership
 from app.corporations.models import Corporation
+from app.customfields.models import FieldEntity
+from app.customfields.services import clean_values
 from app.people.cpf import is_valid_cpf
 from app.people.models import Person, PersonEmail, PersonPhone
 from app.tags.models import Tag, TagEntity
 
 DUPLICATE_CPF = "A person with this CPF already exists."
 PERSON_FIELDS = frozenset(
-    {"name", "cpf", "owner_id", "corporation_id", "tag_ids", "phones", "emails"}
+    {"name", "cpf", "owner_id", "corporation_id", "tag_ids", "phones", "emails", "custom_fields"}
 )
 
 
@@ -145,6 +147,7 @@ def create_person(
     tag_ids: Iterable[int] = (),
     phones: Iterable[dict[str, Any]] = (),
     emails: Iterable[dict[str, Any]] = (),
+    custom_fields: Mapping[str, Any] | None = None,
 ) -> Person:
     name = _clean_name(name)
     cpf = _clean_cpf(cpf)
@@ -163,7 +166,12 @@ def create_person(
         person=None,
     )
     person = Person(
-        company=actor.company, name=name, cpf=cpf, owner_id=owner_id, corporation_id=corporation_id
+        company=actor.company,
+        name=name,
+        cpf=cpf,
+        owner_id=owner_id,
+        corporation_id=corporation_id,
+        custom_fields=clean_values(actor, FieldEntity.PERSON, custom_fields or {}),
     )
     _save(person)
     person.tags.set(tags)
@@ -189,6 +197,10 @@ def update_person(*, actor: Membership, person_id: int, **fields: Any) -> Person
     if "corporation_id" in fields:
         _check_corporation(actor, fields["corporation_id"])
         person.corporation_id = fields["corporation_id"]
+    if "custom_fields" in fields:
+        person.custom_fields = clean_values(
+            actor, FieldEntity.PERSON, fields["custom_fields"], current=person.custom_fields
+        )
     tags = _check_tags(actor, fields["tag_ids"]) if "tag_ids" in fields else None
     phones = emails = None
     if "phones" in fields:

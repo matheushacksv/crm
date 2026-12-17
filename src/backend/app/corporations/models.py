@@ -50,6 +50,7 @@ class Corporation(TenantModel, SystemFields):
     city = models.CharField(max_length=100, blank=True)
     state = models.CharField(max_length=2, choices=BrazilianState, blank=True)
     tags = models.ManyToManyField("tags.Tag", blank=True, related_name="corporations")
+    custom_fields = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["name"]

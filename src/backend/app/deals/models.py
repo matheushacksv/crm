@@ -58,6 +58,7 @@ class Deal(TenantModel, ActivityFields):
         related_name="deals",
     )
     tags = models.ManyToManyField("tags.Tag", blank=True, related_name="deals")
+    custom_fields = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["-created_at", "pk"]

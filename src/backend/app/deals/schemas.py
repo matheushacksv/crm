@@ -39,6 +39,7 @@ class DealIn(Schema):
     corporation_id: int | None = None
     owner_id: int | None = None
     tag_ids: list[int] = Field(default_factory=list)
+    custom_fields: dict[str, Any] = Field(default_factory=dict)
 
 
 class DealPatch(Schema):
@@ -56,6 +57,7 @@ class DealPatch(Schema):
     status: DealStatus | None = None
     lost_reason: LostReason | None = None
     lost_note: str | None = None
+    custom_fields: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _reject_null(self) -> "DealPatch":
@@ -103,6 +105,7 @@ class DealBulkChanges(Schema):
     status: DealStatus | None = None
     lost_reason: LostReason | None = None
     lost_note: str | None = None
+    custom_fields: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _check_fields(self) -> "DealBulkChanges":
@@ -154,6 +157,7 @@ class DealOut(Schema):
     owner_id: int | None
     owner_name: str | None
     tags: list[TagRefOut]
+    custom_fields: dict[str, Any]
     won_at: datetime | None
     lost_at: datetime | None
     closed_at: datetime | None

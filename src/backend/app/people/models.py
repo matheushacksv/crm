@@ -12,6 +12,7 @@ class Person(TenantModel, SystemFields):
     last_name = models.CharField(max_length=255, blank=True, editable=False)  # derived
     cpf = models.CharField(max_length=11, blank=True)  # digits only
     tags = models.ManyToManyField("tags.Tag", blank=True, related_name="people")
+    custom_fields = models.JSONField(default=dict, blank=True)
     corporation = models.ForeignKey(
         "corporations.Corporation",
         null=True,
