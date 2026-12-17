@@ -258,6 +258,15 @@
           @move="moveToPipeline"
         />
 
+        <DealRequiredFieldsModal
+          v-if="requiredMove"
+          v-model:open="requiredOpen"
+          :deal-id="data.deal.id"
+          :stage-id="requiredMove.stage_id"
+          :pipeline-id="requiredMove.pipeline_id"
+          @moved="onRequiredMoved"
+        />
+
         <DealLostModal
           v-model:open="lostOpen"
           @confirm="(body) => patchDeal({ status: 'lost', ...body }, 'Não foi possível marcar como perdido')"
@@ -536,6 +545,8 @@ async function toggleDone(activity: Activity) {
 const saving = ref(false)
 const lostOpen = ref(false)
 const pipelineOpen = ref(false)
+const requiredOpen = ref(false)
+const requiredMove = ref<{ stage_id: number, pipeline_id?: number } | null>(null)
 
 /** Saves a change to the deal and shows the saved deal; on failure the page keeps what it had. */
 async function patchDeal(body: Record<string, unknown>, failure: string) {
@@ -550,7 +561,12 @@ async function patchDeal(body: Record<string, unknown>, failure: string) {
     data.value = { ...data.value, deal }
   }
   catch (err) {
-    toast.add({ title: failure, description: apiErrorMessage(err), color: 'error' })
+    // A move into a stage with empty required fields asks for them instead of failing.
+    if (body.stage_id !== undefined && isRequiredFieldsError(err)) {
+      requiredMove.value = { stage_id: body.stage_id as number, pipeline_id: body.pipeline_id as number | undefined }
+      requiredOpen.value = true
+    }
+    else toast.add({ title: failure, description: apiErrorMessage(err), color: 'error' })
   }
   finally {
     saving.value = false
@@ -567,6 +583,11 @@ async function moveTo(stage: Stage) {
   if (stage.id === data.value?.deal.stage_id) return
   await patchDeal({ stage_id: stage.id }, 'Não foi possível mover o negócio')
   await refreshStages()
+}
+
+// The modal moved the deal: reload it (and the pipeline it is now in).
+async function onRequiredMoved() {
+  await Promise.all([refresh(), refreshStages()])
 }
 
 async function moveToPipeline({ pipeline, stage_id }: { pipeline: MovePipeline, stage_id: number }) {

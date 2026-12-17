@@ -112,7 +112,7 @@ function activitiesPage(query: Record<string, unknown>) {
 }
 
 async function mountDeal() {
-  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true, DealLostModal: true, DealPipelineModal: true } } })
+  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true, DealLostModal: true, DealPipelineModal: true, DealRequiredFieldsModal: true } } })
   await flushPromises()
   return wrapper
 }
@@ -175,6 +175,37 @@ describe('deal page', () => {
     expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { stage_id: 3 } })
     expect(stageButtons(wrapper)[2]!.attributes('aria-current')).toBe('step')
     expect(wrapper.find('[data-testid="deal-details"]').text()).toContain('Vendas · Fechamento')
+  })
+
+  it('asks for the required fields when a move needs them, then reloads once moved', async () => {
+    const detail = 'Fill in the required fields for this stage: Valor'
+    mockApi(vi.fn().mockRejectedValue({ status: 422, data: { detail } }))
+    const wrapper = await mountDeal()
+
+    await stageButtons(wrapper)[2]!.trigger('click')
+    await flushPromises()
+
+    const modal = wrapper.findComponent({ name: 'DealRequiredFieldsModal' })
+    expect(modal.props()).toMatchObject({ dealId: 5, stageId: 3, open: true })
+    expect(modal.props('pipelineId')).toBeUndefined()
+    expect(toastAdd).not.toHaveBeenCalled()
+
+    request.mockClear()
+    modal.vm.$emit('moved', {})
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals/5')
+    expect(request).toHaveBeenCalledWith('/companies/c1/deals/5/stage-history')
+  })
+
+  it('passes the target pipeline to the required fields window', async () => {
+    const detail = 'Fill in the required fields for this stage: Valor'
+    mockApi(vi.fn().mockRejectedValue({ status: 422, data: { detail } }))
+    const wrapper = await mountDeal()
+
+    wrapper.findComponent({ name: 'DealPipelineModal' }).vm.$emit('move', { pipeline: { id: 8, name: 'Pós-venda', stages: [] }, stage_id: 11 })
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'DealRequiredFieldsModal' }).props()).toMatchObject({ dealId: 5, stageId: 11, pipelineId: 8, open: true })
   })
 
   it('shows the days spent in each stage the deal went through', async () => {
