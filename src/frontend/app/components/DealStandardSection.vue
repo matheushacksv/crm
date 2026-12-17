@@ -17,6 +17,7 @@
       <template v-for="row in shownRows" :key="row.key">
       <SidebarRow
         :label="row.label"
+        :icon="keys ? undefined : row.icon"
         :stacked="row.key === 'tags'"
         :editing="row.editable && mode === 'all'"
         :editing-one="mode === row.key"
@@ -87,10 +88,10 @@
         </template>
       </SidebarRow>
       <template v-if="row.key === 'status' && deal.status === 'lost'">
-        <SidebarRow v-if="deal.lost_reason" label="Motivo da perda">
+        <SidebarRow v-if="deal.lost_reason" label="Motivo da perda" :icon="keys ? undefined : 'i-lucide-circle-x'">
           {{ deal.lost_reason }}
         </SidebarRow>
-        <SidebarRow v-if="deal.lost_note" label="Observação da perda">
+        <SidebarRow v-if="deal.lost_note" label="Observação da perda" :icon="keys ? undefined : 'i-lucide-message-square'">
           {{ deal.lost_note }}
         </SidebarRow>
       </template>
@@ -123,15 +124,15 @@ interface Deal {
 
 const STATUS_LABELS = { open: 'Aberto', won: 'Ganho', lost: 'Perdido' }
 // The last three are read-only.
-const ROWS: { key: Key, label: string, editable: boolean }[] = [
-  { key: 'value', label: 'Valor', editable: true },
-  { key: 'person', label: 'Pessoa', editable: true },
-  { key: 'corporation', label: 'Empresa', editable: true },
-  { key: 'owner', label: 'Responsável', editable: true },
-  { key: 'tags', label: 'Etiquetas', editable: true },
-  { key: 'stage', label: 'Etapa', editable: false },
-  { key: 'status', label: 'Status', editable: false },
-  { key: 'created_at', label: 'Criado em', editable: false }
+const ROWS: { key: Key, label: string, icon: string, editable: boolean }[] = [
+  { key: 'value', label: 'Valor', icon: 'i-lucide-banknote', editable: true },
+  { key: 'person', label: 'Pessoa', icon: 'i-lucide-user', editable: true },
+  { key: 'corporation', label: 'Empresa', icon: 'i-lucide-building-2', editable: true },
+  { key: 'owner', label: 'Responsável', icon: 'i-lucide-user-check', editable: true },
+  { key: 'tags', label: 'Etiquetas', icon: 'i-lucide-tag', editable: true },
+  { key: 'stage', label: 'Etapa', icon: 'i-lucide-flag', editable: false },
+  { key: 'status', label: 'Status', icon: 'i-lucide-circle-dot', editable: false },
+  { key: 'created_at', label: 'Criado em', icon: 'i-lucide-calendar-plus', editable: false }
 ]
 
 const props = defineProps<{

@@ -17,6 +17,7 @@
         v-for="row in visibleRows"
         :key="row.key"
         :label="row.label"
+        :icon="row.icon"
         :stacked="row.key === 'tags'"
         :editing="mode === 'all'"
         :editing-one="mode === row.key"
@@ -76,14 +77,14 @@ export interface DealPerson extends EditablePerson {
 
 type Key = 'name' | 'cpf' | 'phones' | 'emails' | 'corporation' | 'owner' | 'tags'
 
-const ROWS: { key: Key, label: string }[] = [
-  { key: 'name', label: 'Nome' },
-  { key: 'cpf', label: 'CPF' },
-  { key: 'phones', label: 'Telefones' },
-  { key: 'emails', label: 'E-mails' },
-  { key: 'corporation', label: 'Empresa' },
-  { key: 'owner', label: 'Responsável' },
-  { key: 'tags', label: 'Etiquetas' }
+const ROWS: { key: Key, label: string, icon: string }[] = [
+  { key: 'name', label: 'Nome', icon: 'i-lucide-user' },
+  { key: 'cpf', label: 'CPF', icon: 'i-lucide-id-card' },
+  { key: 'phones', label: 'Telefones', icon: 'i-lucide-phone' },
+  { key: 'emails', label: 'E-mails', icon: 'i-lucide-mail' },
+  { key: 'corporation', label: 'Empresa', icon: 'i-lucide-building-2' },
+  { key: 'owner', label: 'Responsável', icon: 'i-lucide-user-check' },
+  { key: 'tags', label: 'Etiquetas', icon: 'i-lucide-tag' }
 ]
 
 const props = defineProps<{ person: DealPerson }>()
