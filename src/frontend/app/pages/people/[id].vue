@@ -44,13 +44,24 @@
       <USkeleton v-else-if="status === 'pending'" class="h-40 w-full" />
 
       <div v-else-if="data" class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <EntityDetails
-          :tags="data.person.tags"
-          :rows="details"
-          :phones="data.person.phones"
-          :emails="data.person.emails"
-          data-testid="person-details"
-        />
+        <div class="space-y-4">
+          <EntityDetails
+            :tags="data.person.tags"
+            :rows="details"
+            :phones="data.person.phones"
+            :emails="data.person.emails"
+            data-testid="person-details"
+          />
+
+          <CustomFieldsCard
+            v-if="data.fields.length"
+            :fields="data.fields"
+            :groups="data.groups"
+            :values="data.person.custom_fields"
+            :endpoint="`/companies/${company.id}/people/${personId}`"
+            @saved="refresh()"
+          />
+        </div>
 
         <UCard>
           <UTabs :items="tabs" variant="link" :ui="{ content: 'pt-2' }">
@@ -75,11 +86,13 @@ import type { HistoryDeal } from '~/components/DealHistory.vue'
 import type { DetailRow } from '~/components/EntityDetails.vue'
 import type { EditablePerson } from '~/components/PersonEditModal.vue'
 import type { Activity } from '~/utils/activities'
+import type { CustomField, FieldGroup } from '~/utils/customFields'
 
 interface Person extends EditablePerson {
   owner_name: string | null
   tags: { id: number, name: string, color: string }[]
   created_at: string
+  custom_fields: Record<string, unknown>
 }
 
 defineOptions({ name: 'PersonPage' })
@@ -103,12 +116,15 @@ const { data, status, error, refresh } = await useAsyncData(
     const base = `/companies/${company.value.id}`
     // shortcut: shows the first 100 activities and deals; add paging when someone has more.
     const query = { person_id: personId.value, page_size: 100 }
-    const [person, activities, deals] = await Promise.all([
+    const fieldQuery = { entity: 'person', page_size: 100 }
+    const [person, activities, deals, fields, groups] = await Promise.all([
       api.request<Person>(`${base}/people/${personId.value}`),
       api.request<Page<Activity>>(`${base}/activities`, { query }),
-      api.request<Page<HistoryDeal>>(`${base}/deals`, { query })
+      api.request<Page<HistoryDeal>>(`${base}/deals`, { query }),
+      api.request<Page<CustomField>>(`${base}/custom-fields`, { query: fieldQuery }),
+      api.request<Page<FieldGroup>>(`${base}/custom-field-groups`, { query: fieldQuery })
     ])
-    return { person, activities: activities.results, deals: deals.results }
+    return { person, activities: activities.results, deals: deals.results, fields: fields.results, groups: groups.results }
   },
   { watch: [company] }
 )

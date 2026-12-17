@@ -19,7 +19,7 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ title: string, count: number }>()
+defineProps<{ title: string, count: number | string }>()
 
 const open = ref(true)
 </script>

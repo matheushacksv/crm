@@ -1,3 +1,5 @@
+import { formatMoney } from './format'
+
 export type FieldEntity = 'deal' | 'person' | 'corporation'
 export type FieldType = 'text' | 'long_text' | 'number' | 'money' | 'date' | 'boolean' | 'single_option' | 'multiple_options' | 'user'
 
@@ -129,3 +131,24 @@ export const FIELD_TYPES: { value: FieldType, label: string }[] = [
 export const hasOptions = (type: FieldType) => type === 'single_option' || type === 'multiple_options'
 
 export const fieldTypeLabel = (type: FieldType) => FIELD_TYPES.find(t => t.value === type)?.label ?? type
+
+export const isEmptyValue = (value: unknown) =>
+  value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)
+
+const NUMBER = new Intl.NumberFormat('pt-BR')
+
+/** A stored value as shown to people. `memberName` resolves `user` fields. */
+export function formatFieldValue(field: CustomField, value: unknown, memberName?: (id: number) => string | undefined): string {
+  if (isEmptyValue(value)) return '—'
+  switch (field.field_type) {
+    case 'number': return NUMBER.format(Number(value))
+    case 'money': return formatMoney(value as string | number)
+    case 'date': return String(value).split('-').reverse().join('/') // not `new Date()`: "YYYY-MM-DD" would be read as UTC
+    case 'boolean': return value ? 'Sim' : 'Não'
+    case 'single_option': return field.options.find(o => o.id === value)?.label ?? '—'
+    case 'multiple_options':
+      return field.options.filter(o => (value as number[]).includes(o.id)).map(o => o.label).join(', ') || '—'
+    case 'user': return memberName?.(value as number) ?? '—'
+    default: return String(value)
+  }
+}
