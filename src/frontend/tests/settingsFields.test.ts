@@ -1,0 +1,167 @@
+import { flushPromises } from '@vue/test-utils'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import USelect from '@nuxt/ui/components/Select.vue'
+import { UApp } from '#components'
+import SettingsFieldsPage from '~/pages/settings/fields.vue'
+
+const { request, toastAdd } = vi.hoisted(() => ({ request: vi.fn(), toastAdd: vi.fn() }))
+
+mockNuxtImport('useApi', () => () => ({ request }))
+mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
+
+const PROPOSAL = { id: 1, entity: 'deal', key: 'proposal', name: 'Data da proposta', field_type: 'date', position: 0, options: [] }
+const SOURCE = {
+  id: 2, entity: 'deal', key: 'source', name: 'Origem', field_type: 'single_option', position: 1,
+  options: [{ id: 21, label: 'Site' }, { id: 22, label: 'Indicação' }]
+}
+
+const write = vi.fn()
+
+function serve(fields = [PROPOSAL, SOURCE]) {
+  request.mockImplementation(async (url: string, opts?: { method?: string }) => {
+    if (opts?.method) return write(url, opts)
+    return { count: fields.length, next: null, previous: null, results: fields }
+  })
+}
+
+let mounted: { unmount: () => void } | undefined
+
+async function mountPage() {
+  const wrapper = await mountSuspended(defineComponent(() => () => h(UApp, null, () => h(SettingsFieldsPage))), { attachTo: document.body })
+  mounted = wrapper
+  await flushPromises()
+  return wrapper
+}
+
+const all = (testid: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testid}"]`)]
+async function click(el: HTMLElement) {
+  el.click()
+  await flushPromises()
+}
+async function type(el: HTMLElement, value: string) {
+  (el as HTMLInputElement).value = value
+  el.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
+describe('custom fields settings', () => {
+  beforeEach(() => {
+    request.mockReset()
+    write.mockReset()
+    toastAdd.mockReset()
+    serve()
+    useCompany().company.value = { id: 'c1', name: 'Acme', role: 'owner' }
+    clearNuxtData('settings-fields')
+  })
+
+  afterEach(() => {
+    mounted?.unmount()
+    document.body.innerHTML = ''
+  })
+
+  it('lists the fields of each tab', async () => {
+    await mountPage()
+
+    expect(request).toHaveBeenCalledWith('/companies/c1/custom-fields', { query: { entity: 'deal', page_size: 100 } })
+    const rows = [...document.querySelectorAll('[data-testid="fields-table"] tbody tr')].map(tr =>
+      [...tr.querySelectorAll('td')].slice(0, 3).map(td => td.textContent?.trim()))
+    expect(rows).toEqual([['Data da proposta', 'Data', '—'], ['Origem', 'Opção única', 'Site, Indicação']])
+
+    const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes('Pessoas'))!
+    tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith('/companies/c1/custom-fields', { query: { entity: 'person', page_size: 100 } })
+  })
+
+  it('creates a field with options', async () => {
+    const wrapper = await mountPage()
+
+    await click(all('field-new')[0]!)
+    await type(all('field-name')[0]!, ' Segmento ')
+    wrapper.findAllComponents(USelect).find(s => s.vm.$attrs['data-testid'] === 'field-type')!.vm.$emit('update:modelValue', 'multiple_options')
+    await flushPromises()
+    await type(all('field-option')[0]!, 'Varejo')
+    await click(all('field-option-add')[0]!)
+    await type(all('field-option')[1]!, '  ')
+    await click(all('field-save')[0]!)
+
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields', {
+      method: 'POST',
+      body: { entity: 'deal', name: 'Segmento', field_type: 'multiple_options', options: ['Varejo'] }
+    })
+  })
+
+  it('asks for a name and an option before saving', async () => {
+    const wrapper = await mountPage()
+    await click(all('field-new')[0]!)
+
+    await click(all('field-save')[0]!)
+    expect(all('field-error')[0]!.textContent).toContain('Informe o nome.')
+
+    await type(all('field-name')[0]!, 'Origem')
+    wrapper.findAllComponents(USelect).find(s => s.vm.$attrs['data-testid'] === 'field-type')!.vm.$emit('update:modelValue', 'single_option')
+    await flushPromises()
+    await click(all('field-save')[0]!)
+    expect(all('field-error')[0]!.textContent).toContain('Informe ao menos uma opção.')
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('edits a field, keeping option ids, and shows API errors', async () => {
+    await mountPage()
+
+    await click(all('field-edit')[1]!)
+    await type(all('field-name')[0]!, 'Origem do lead')
+    await click(all('field-option-remove')[0]!)
+    await click(all('field-save')[0]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/2', {
+      method: 'PATCH',
+      body: { name: 'Origem do lead', options: [{ id: 22, label: 'Indicação' }] }
+    })
+
+    write.mockRejectedValueOnce(Object.assign(new Error('409'), { status: 409, data: { detail: 'A field with this name already exists.' } }))
+    await click(all('field-edit')[0]!)
+    await click(all('field-save')[0]!)
+    expect(all('field-error')[0]!.textContent).toContain('A field with this name already exists.')
+    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-fields/1', { method: 'PATCH', body: { name: 'Data da proposta' } })
+  })
+
+  it('reorders and deletes after a confirmation', async () => {
+    await mountPage()
+    expect(all('field-up')[0]!.hasAttribute('disabled')).toBe(true)
+    expect(all('field-down')[1]!.hasAttribute('disabled')).toBe(true)
+
+    await click(all('field-down')[0]!)
+    expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/order', { method: 'PUT', body: { entity: 'deal', field_ids: [2, 1] } })
+
+    await click(all('field-delete')[1]!)
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(all('field-delete')[1]!.textContent).toContain('Confirmar exclusão')
+    await click(all('field-delete')[1]!)
+    expect(write).toHaveBeenLastCalledWith('/companies/c1/custom-fields/2', { method: 'DELETE' })
+  })
+
+  it('tells when an action fails', async () => {
+    write.mockRejectedValue(new Error('boom'))
+    await mountPage()
+
+    await click(all('field-up')[1]!)
+
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Não foi possível reordenar', color: 'error' }))
+  })
+
+  it('is read-only for members', async () => {
+    useCompany().company.value = { id: 'c1', name: 'Acme', role: 'member' }
+    await mountPage()
+
+    expect(all('field-new')).toHaveLength(0)
+    expect(all('field-edit')).toHaveLength(0)
+  })
+
+  it('shows the API error', async () => {
+    request.mockRejectedValue(new Error('boom'))
+    await mountPage()
+
+    expect(document.body.textContent).toContain(UNKNOWN_MESSAGE)
+  })
+})

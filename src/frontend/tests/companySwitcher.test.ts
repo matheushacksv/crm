@@ -95,3 +95,16 @@ describe('company switcher', () => {
     expect(navigate).toHaveBeenCalledWith('/')
   })
 })
+
+describe('settings link', () => {
+  it('shows Configurações only to owners and admins', async () => {
+    useCompany().companies.value = [ACME]
+    useCompany().company.value = ACME
+    const wrapper = await mountSuspended(Shell)
+    expect(wrapper.find('a[href="/settings/fields"]').text()).toContain('Configurações')
+
+    useCompany().company.value = BETA
+    await flushPromises()
+    expect(wrapper.find('a[href="/settings/fields"]').exists()).toBe(false)
+  })
+})
