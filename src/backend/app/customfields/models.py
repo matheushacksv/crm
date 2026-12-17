@@ -36,7 +36,10 @@ class FieldDefinition(TenantModel):
     name = models.CharField(max_length=100)
     key = models.SlugField(max_length=50, editable=False)
     field_type = models.CharField(max_length=20, choices=FieldType.choices)
-    is_required = models.BooleanField(default=False)
+    # Deal fields only: shown at the top of the deal page / blocks entering a stage
+    # while empty (see `services.missing_required_fields`).
+    is_important = models.BooleanField(default=False)
+    required_stages = models.ManyToManyField("pipelines.Stage", blank=True, related_name="+")
     # Services keep positions of alive fields contiguous (0..n-1) per entity.
     position = models.PositiveIntegerField(default=0)
 
@@ -83,3 +86,33 @@ class FieldOption(TenantModel):
 
     def __str__(self) -> str:
         return self.label
+
+
+class StandardDealFieldKey(models.TextChoices):
+    VALUE = "value"
+    PERSON = "person"
+    CORPORATION = "corporation"
+    OWNER = "owner"
+    TAGS = "tags"
+
+
+class StandardDealField(TenantModel):
+    """Important / required-in-stages settings of a built-in deal field. Rows are
+    created lazily on first save; a missing row means "not important, no stages"."""
+
+    key = models.CharField(max_length=20, choices=StandardDealFieldKey.choices)
+    is_important = models.BooleanField(default=False)
+    required_stages = models.ManyToManyField("pipelines.Stage", blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["company", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "key"],
+                name="unique_standard_deal_field_per_company",
+                violation_error_message="This field already has settings.",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.key

@@ -7,7 +7,7 @@ Keys are generated from the name once and never change or get reused (not even
 after the field is deleted), because values stored on records are keyed by them.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -26,14 +26,26 @@ from app.customfields.models import (
     FieldEntity,
     FieldOption,
     FieldType,
+    StandardDealField,
+    StandardDealFieldKey,
 )
+from app.deals.models import Deal
+from app.pipelines.models import Stage
 
 DUPLICATE_NAME = "A field with this name already exists."
 LAST_OPTION = "A field of this type must have at least one option."
-UPDATABLE_FIELDS = frozenset({"name", "is_required", "options"})
+UPDATABLE_FIELDS = frozenset({"name", "is_important", "required_stage_ids", "options"})
 IMMUTABLE_FIELDS = frozenset({"key", "entity", "field_type"})
 KEY_MAX_LENGTH = 45  # leaves room for a `_NN` suffix within the 50-char column
 TEMP_LABEL = "~tmp~{}"
+DEAL_ONLY_RULES = "Important and required stages only apply to deal fields."
+STANDARD_NAMES = {
+    StandardDealFieldKey.VALUE: "Value",
+    StandardDealFieldKey.PERSON: "Person",
+    StandardDealFieldKey.CORPORATION: "Corporation",
+    StandardDealFieldKey.OWNER: "Owner",
+    StandardDealFieldKey.TAGS: "Tags",
+}
 
 
 # ---------- helpers ----------
@@ -54,6 +66,25 @@ def _clean_name(name: str) -> str:
 def _lock_company(company_id: Any) -> None:
     """Serialize field creation / position changes within a company."""
     Company.objects.select_for_update().get(pk=company_id)
+
+
+def validate_rule(
+    *, company_id: Any, entity: str, is_important: bool, stages: Sequence[Stage]
+) -> None:
+    """The important / required-stages settings only exist for deal fields, and
+    the stages must be alive ones of the field's company (also used by the admin)."""
+    if entity != FieldEntity.DEAL and (is_important or stages):
+        raise InvalidData(DEAL_ONLY_RULES)
+    if any(stage.company_id != company_id or stage.is_deleted for stage in stages):
+        raise InvalidData("Unknown stage.")
+
+
+def _stages(actor: Membership, stage_ids: Iterable[int]) -> list[Stage]:
+    ids = set(stage_ids)
+    stages = list(Stage.objects.for_tenant(actor).filter(pk__in=ids))
+    if len(stages) != len(ids):
+        raise InvalidData("Unknown stage.")
+    return stages
 
 
 def name_taken(company_id: Any, entity: str, name: str, *, exclude_id: int | None = None) -> bool:
@@ -132,7 +163,8 @@ def _insert_field(
     entity: str,
     name: str,
     field_type: str,
-    is_required: bool,
+    is_important: bool,
+    stages: Sequence[Stage],
     labels: Sequence[str],
 ) -> FieldDefinition:
     if name_taken(company.pk, entity, name):
@@ -145,9 +177,10 @@ def _insert_field(
                 name=name,
                 key=_generate_key(company.pk, entity, name),
                 field_type=field_type,
-                is_required=is_required,
+                is_important=is_important,
                 position=_alive_of(company.pk, entity).count(),
             )
+            field.required_stages.set(stages)
     except IntegrityError:
         raise Conflict(DUPLICATE_NAME) from None
     for position, label in enumerate(labels):
@@ -162,7 +195,9 @@ def list_fields(actor: Membership, *, filters: Q | None = None) -> QuerySet[Fiel
     """Fields with their alive options prefetched (no N+1 when serialized)."""
     options = Prefetch("options", queryset=FieldOption.objects.order_by("position", "pk"))
     return (
-        FieldDefinition.objects.for_tenant(actor).filter(filters or Q()).prefetch_related(options)
+        FieldDefinition.objects.for_tenant(actor)
+        .filter(filters or Q())
+        .prefetch_related(options, "required_stages")
     )
 
 
@@ -184,7 +219,8 @@ def create_field(
     entity: str,
     name: str,
     field_type: str,
-    is_required: bool = False,
+    is_important: bool = False,
+    required_stage_ids: Iterable[int] = (),
     options: Sequence[str] = (),
 ) -> FieldDefinition:
     _require_manager(actor)
@@ -195,23 +231,28 @@ def create_field(
     name = _clean_name(name)
     labels = _clean_labels(options)
     _validate_options_for_type(field_type, len(labels))
+    stages = _stages(actor, required_stage_ids)
+    validate_rule(
+        company_id=actor.company_id, entity=entity, is_important=is_important, stages=stages
+    )
     _lock_company(actor.company_id)
     return _insert_field(
         actor.company,
         entity=entity,
         name=name,
         field_type=field_type,
-        is_required=is_required,
+        is_important=is_important,
+        stages=stages,
         labels=labels,
     )
 
 
 @transaction.atomic
 def update_field(*, actor: Membership, field_id: int, **fields: Any) -> FieldDefinition:
-    """Update name, is_required and/or the option list.
+    """Update name, is_important, required_stage_ids and/or the option list.
 
-    Turning `is_required` on does NOT backfill or validate existing records: it
-    only applies to values written from then on.
+    `required_stage_ids` replaces the whole set. Turning a requirement on does NOT
+    validate existing deals: it only applies when a deal enters one of the stages.
 
     `options` is the full desired list, in order, of `{"id": int | None, "label": str}`:
     known ids are relabeled/repositioned, `None` creates, omitted ones are removed.
@@ -227,21 +268,32 @@ def update_field(*, actor: Membership, field_id: int, **fields: Any) -> FieldDef
     _lock_company(actor.company_id)
     field = FieldDefinition.objects.for_tenant(actor).select_for_update().get(pk=field_id)
     update_fields = []
+    stages = None
+    if "required_stage_ids" in fields:
+        stages = _stages(actor, fields["required_stage_ids"])
+    validate_rule(
+        company_id=field.company_id,
+        entity=field.entity,
+        is_important=bool(fields.get("is_important")),
+        stages=stages or (),
+    )
     if "name" in fields:
         name = _clean_name(fields["name"])
         if name_taken(actor.company_id, field.entity, name, exclude_id=field.pk):
             raise Conflict(DUPLICATE_NAME)
         field.name = name
         update_fields.append("name")
-    if "is_required" in fields:
-        field.is_required = bool(fields["is_required"])
-        update_fields.append("is_required")
+    if "is_important" in fields:
+        field.is_important = bool(fields["is_important"])
+        update_fields.append("is_important")
     if update_fields:
         try:
             with transaction.atomic():
                 field.save(update_fields=[*update_fields, "updated_at"])
         except IntegrityError:
             raise Conflict(DUPLICATE_NAME) from None
+    if stages is not None:
+        field.required_stages.set(stages)
     if "options" in fields:
         set_options(field, fields["options"])
     return field
@@ -484,7 +536,7 @@ def clean_values(
 
     Keys must belong to an alive field of `entity` in the actor's company. An empty
     value (null, blank string, empty list) removes the key; keys of deleted fields
-    already stored are kept. `is_required` is not enforced here.
+    already stored are kept. Required-in-stage rules are enforced by the deals service.
     """
     result = dict(current or {})
     if not values:
@@ -502,3 +554,70 @@ def clean_values(
         except ValueError:
             raise InvalidData(f"Invalid value for {field.name}.") from None
     return result
+
+
+# ---------- important / required stages ----------
+
+
+def _standard_item(key: str, row: StandardDealField | None) -> dict[str, Any]:
+    stages = row.required_stages.all() if row else []
+    return {
+        "key": key,
+        "is_important": bool(row and row.is_important),
+        "required_stage_ids": sorted(stage.pk for stage in stages),
+    }
+
+
+def list_standard_fields(actor: Membership) -> list[dict[str, Any]]:
+    """The 5 standard deal fields, in fixed order, with their settings."""
+    rows = StandardDealField.objects.for_tenant(actor).prefetch_related("required_stages")
+    by_key = {row.key: row for row in rows}
+    return [_standard_item(key, by_key.get(key)) for key in StandardDealFieldKey.values]
+
+
+@transaction.atomic
+def update_standard_field(*, actor: Membership, key: str, **fields: Any) -> dict[str, Any]:
+    """Set `is_important` and/or `required_stage_ids` (replaces the set) of a standard field."""
+    _require_manager(actor)
+    unknown = sorted(set(fields) - {"is_important", "required_stage_ids"})
+    if unknown:
+        raise InvalidData(f"Unknown field attributes: {', '.join(unknown)}.")
+    if key not in StandardDealFieldKey.values:
+        raise InvalidData(f"Unknown standard field: {key}.")
+    stages = (
+        _stages(actor, fields["required_stage_ids"]) if "required_stage_ids" in fields else None
+    )
+    row, _ = StandardDealField.objects.get_or_create(company=actor.company, key=key)
+    if "is_important" in fields:
+        row.is_important = bool(fields["is_important"])
+        row.save(update_fields=["is_important", "updated_at"])
+    if stages is not None:
+        row.required_stages.set(stages)
+    return _standard_item(key, StandardDealField.objects.get(pk=row.pk))
+
+
+def missing_required_fields(deal: Deal, stage: Stage) -> list[str]:
+    """Names of the fields required in `stage` that are empty on `deal` (standard
+    ones first, then custom fields by position). Two queries, plus one for tags."""
+    required = set(
+        StandardDealField.objects.for_company(stage.company_id)
+        .filter(required_stages=stage)
+        .values_list("key", flat=True)
+    )
+    empty = {
+        StandardDealFieldKey.VALUE: lambda: deal.value == 0,
+        StandardDealFieldKey.PERSON: lambda: deal.person_id is None,
+        StandardDealFieldKey.CORPORATION: lambda: deal.corporation_id is None,
+        StandardDealFieldKey.OWNER: lambda: deal.owner_id is None,
+        StandardDealFieldKey.TAGS: lambda: not deal.tags.exists(),
+    }
+    names = [
+        STANDARD_NAMES[key] for key in StandardDealFieldKey if key in required and empty[key]()
+    ]
+    custom = FieldDefinition.objects.for_company(stage.company_id).filter(
+        entity=FieldEntity.DEAL, required_stages=stage
+    )
+    names += [
+        name for key, name in custom.values_list("key", "name") if key not in deal.custom_fields
+    ]
+    return names

@@ -44,12 +44,12 @@ def keys(entity="person") -> list[str]:
 class TestCreate:
     @pytest.mark.parametrize("role", MANAGERS)
     def test_managers_create(self, team, role):
-        field = make(team[role], " Source ", is_required=True)
-        assert (field.name, field.key, field.position, field.is_required) == (
+        field = make(team[role], " Source ")
+        assert (field.name, field.key, field.position, field.is_important) == (
             "Source",
             "source",
             0,
-            True,
+            False,
         )
         assert field.company == team[role].company
 
@@ -176,9 +176,9 @@ class TestUpdate:
     def test_managers_update(self, team, role):
         field = make(team["owner"])
         updated = services.update_field(
-            actor=team[role], field_id=field.pk, name=" New ", is_required=True
+            actor=team[role], field_id=field.pk, name=" New ", is_important=False
         )
-        assert (updated.name, updated.is_required, updated.key) == ("New", True, "source")
+        assert (updated.name, updated.is_important, updated.key) == ("New", False, "source")
 
     def test_member_is_not_allowed(self, team, owner):
         field = make(owner)

@@ -186,14 +186,13 @@ def test_change_keeps_key_type_entity_and_company(admin_client, field):
     other = {"company": 1, "entity": "deal", "field_type": "text", "key": "hacked"}
     data = {
         "name": "Renamed",
-        "is_required": "on",
         **other,
         **inline_data("options", rows(field, []), 2),
     }
     response = admin_client.post(url("fielddefinition_change", field.pk), data)
     assert response.status_code == 302
     field.refresh_from_db()
-    assert (field.name, field.is_required) == ("Renamed", True)
+    assert field.name == "Renamed"
     assert (field.key, field.entity, field.field_type) == ("kind", "person", "single_option")
 
 
@@ -305,3 +304,59 @@ def test_add_option_field_without_options_explains_why(admin_client, company):
     response = admin_client.post(url("fielddefinition_add"), add_data(company, "single_option"))
     assert response.status_code == 200
     assert "at least one option" in response.content.decode()
+
+
+def test_standard_deal_field_admin(admin_client, team):
+    from app.customfields.admin import StandardDealFieldAdmin
+    from app.customfields.models import StandardDealField
+    from app.pipelines import services as pipeline_services
+
+    assert isinstance(admin.site._registry[StandardDealField], StandardDealFieldAdmin)
+    company = team["owner"].company
+    stage = pipeline_services.create_pipeline(
+        actor=team["owner"], name="P", stages=["A"]
+    ).stages.get()
+    data = {
+        "company": company.pk,
+        "key": "value",
+        "is_important": "on",
+        "required_stages": [stage.pk],
+    }
+    assert admin_client.post(url("standarddealfield_add"), data).status_code == 302
+    row = StandardDealField.objects.get()
+    assert (row.is_important, list(row.required_stages.all())) == (True, [stage])
+    assert admin_client.get(url("standarddealfield_changelist")).status_code == 200
+    assert admin_client.get(url("standarddealfield_change", row.pk)).status_code == 200
+    data["key"] = "person"
+    assert admin_client.post(url("standarddealfield_change", row.pk), data).status_code == 302
+
+
+def test_admin_rejects_other_company_stage(admin_client, team, make_user, make_membership):
+    from app.companies.models import Company, Role
+    from app.customfields.models import StandardDealField
+    from app.pipelines import services as pipeline_services
+
+    globex = Company.objects.create(name="Globex")
+    owner = make_membership(make_user("g@example.com"), globex, Role.OWNER)
+    foreign = pipeline_services.create_pipeline(actor=owner, name="T", stages=["X"]).stages.get()
+    data = {
+        "company": team["owner"].company.pk,
+        "key": "value",
+        "required_stages": [foreign.pk],
+    }
+    response = admin_client.post(url("standarddealfield_add"), data)
+    assert response.status_code == 200
+    assert "Unknown stage" in response.content.decode()
+    assert not StandardDealField.objects.exists()
+
+
+def test_field_definition_admin_rejects_rules_on_non_deal(admin_client, company, team):
+    response = admin_client.post(url("fielddefinition_add"), add_data(company, is_important="on"))
+    assert response.status_code == 200
+    assert "only apply to deal fields" in response.content.decode()
+    assert not FieldDefinition.objects.exists()
+
+
+def test_standard_deal_field_admin_invalid_form_is_a_form_error(admin_client):
+    response = admin_client.post(url("standarddealfield_add"), {"key": "value"})
+    assert response.status_code == 200
