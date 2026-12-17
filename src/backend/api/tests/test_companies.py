@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 
-from app.companies.models import Company, Membership, Role, default_deal_card
+from app.companies.models import Company, Membership, Role, default_deal_card, default_deal_sidebar
 
 pytestmark = pytest.mark.django_db
 
@@ -68,8 +68,17 @@ class TestList:
             ("Acme", "owner"),
             ("Globex", "member"),
         ]
-        assert set(body[0]) == {"id", "name", "role", "deal_card", "created_at", "updated_at"}
+        assert set(body[0]) == {
+            "id",
+            "name",
+            "role",
+            "deal_card",
+            "deal_sidebar",
+            "created_at",
+            "updated_at",
+        }
         assert body[0]["deal_card"] == default_deal_card()
+        assert body[0]["deal_sidebar"] == default_deal_sidebar()
 
     def test_excludes_inactive_companies(self, api_client, user, make_membership):
         make_membership(user, Company.objects.create(name="Old", is_active=False))
@@ -119,6 +128,7 @@ class TestRetrieve:
         assert response.status_code == 200
         assert response.json()["id"] == str(owned_company.pk)
         assert response.json()["deal_card"] == default_deal_card()
+        assert response.json()["deal_sidebar"] == default_deal_sidebar()
 
     def test_non_member_gets_404(self, stranger_client, owned_company):
         response = stranger_client.get(detail_url(owned_company.pk))
@@ -224,6 +234,57 @@ class TestUpdateDealCard:
         self.patch(api_client, owned_company, {"deal_card": LAYOUT})
         response = self.patch(api_client, owned_company, {"name": "Renamed"})
         assert response.json()["deal_card"] == LAYOUT
+
+
+SIDEBAR = {
+    "sections": ["deal", "group:12", "person"],
+    "fields": {"deal": {"order": ["value", "origem_wv_3"], "hidden": ["tags"]}, "person": {}},
+}
+SIDEBAR_OUT = {**SIDEBAR, "fields": {**SIDEBAR["fields"], "person": {"order": [], "hidden": []}}}
+
+
+class TestUpdateDealSidebar:
+    def patch(self, client, company, payload):
+        return client.patch(detail_url(company.pk), payload, content_type="application/json")
+
+    @pytest.mark.parametrize("role", [Role.OWNER, Role.ADMIN])
+    def test_managers_save_the_layout_keeping_order(self, client_with_role, company, role):
+        client = client_with_role(role)
+        response = self.patch(client, company, {"deal_sidebar": SIDEBAR})
+        assert response.status_code == 200
+        assert response.json()["deal_sidebar"] == SIDEBAR_OUT
+        assert client.get(detail_url(company.pk)).json()["deal_sidebar"] == SIDEBAR_OUT
+        company.refresh_from_db()
+        assert company.deal_sidebar == SIDEBAR
+
+    def test_member_gets_403(self, client_with_role, company):
+        response = self.patch(client_with_role(Role.MEMBER), company, {"deal_sidebar": SIDEBAR})
+        assert response.status_code == 403
+        company.refresh_from_db()
+        assert company.deal_sidebar == default_deal_sidebar()
+
+    def test_non_member_gets_404(self, stranger_client, owned_company):
+        response = self.patch(stranger_client, owned_company, {"deal_sidebar": SIDEBAR})
+        assert response.status_code == 404
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            {"sections": ["Bad Key"]},
+            {"sections": ["x" * 101]},
+            {"sections": [""]},
+            {"sections": ["a", "a"]},
+            {"sections": [f"s{i}" for i in range(101)]},
+            {"fields": {"BAD": {}}},
+            {"fields": {f"s{i}": {} for i in range(101)}},
+            {"fields": {"a": {"order": ["x", "x"]}}},
+            {"fields": {"a": {"hidden": ["x", "x"]}}},
+            {"fields": {"a": {"order": [f"f{i}" for i in range(201)]}}},
+            {"fields": {"a": {"hidden": ["no-dash"]}}},
+        ],
+    )
+    def test_invalid_layout_gets_422(self, api_client, owned_company, layout):
+        assert self.patch(api_client, owned_company, {"deal_sidebar": layout}).status_code == 422
 
 
 class TestDelete:

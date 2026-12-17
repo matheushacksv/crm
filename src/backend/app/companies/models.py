@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 from django.conf import settings
 from django.db import models
@@ -24,6 +25,11 @@ def default_deal_card() -> dict[str, list[str]]:
     }
 
 
+def default_deal_sidebar() -> dict[str, Any]:
+    """Layout of the deal page's left column: section order and per-section field order/hidden."""
+    return {"sections": [], "fields": {}}
+
+
 class CompanyQuerySet(models.QuerySet["Company"]):
     def active(self) -> "CompanyQuerySet":
         return self.filter(is_active=True)
@@ -36,6 +42,7 @@ class Company(models.Model):
     name = models.CharField(max_length=150)
     is_active = models.BooleanField(default=True)
     deal_card = models.JSONField(default=default_deal_card)
+    deal_sidebar = models.JSONField(default=default_deal_sidebar)
     members = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         through="Membership",

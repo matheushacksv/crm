@@ -3,9 +3,9 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from ninja import FilterSchema, Schema
-from pydantic import StringConstraints, field_validator
+from pydantic import Field, StringConstraints, field_validator
 
-from app.companies.models import Membership, Role, default_deal_card
+from app.companies.models import Membership, Role, default_deal_card, default_deal_sidebar
 
 CompanyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 
@@ -30,6 +30,34 @@ class DealCardLayout(Schema):
         return value
 
 
+# Keys are chosen by the frontend and opaque here (unknown ones are ignored when rendering).
+SidebarKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_:]{1,100}$")]
+
+
+def _no_repeats(value: list[str]) -> list[str]:
+    if len(set(value)) != len(value):
+        raise ValueError("Keys must not repeat.")
+    return value
+
+
+class SidebarSectionFields(Schema):
+    order: Annotated[list[SidebarKey], Field(max_length=200, default_factory=list)]
+    hidden: Annotated[list[SidebarKey], Field(max_length=200, default_factory=list)]
+
+    _no_repeats = field_validator("order", "hidden")(_no_repeats)
+
+
+class DealSidebarLayout(Schema):
+    """Left column of the deal page: section order and each section's field order/hidden."""
+
+    sections: Annotated[list[SidebarKey], Field(max_length=100, default_factory=list)]
+    fields: Annotated[
+        dict[SidebarKey, SidebarSectionFields], Field(max_length=100, default_factory=dict)
+    ]
+
+    _no_repeats = field_validator("sections")(_no_repeats)
+
+
 class CompanyIn(Schema):
     name: CompanyName
 
@@ -37,6 +65,7 @@ class CompanyIn(Schema):
 class CompanyPatch(Schema):
     name: CompanyName | None = None
     deal_card: DealCardLayout | None = None
+    deal_sidebar: DealSidebarLayout | None = None
 
 
 class CompanyOut(Schema):
@@ -44,6 +73,7 @@ class CompanyOut(Schema):
     name: str
     role: Role
     deal_card: DealCardLayout
+    deal_sidebar: DealSidebarLayout
     created_at: datetime
     updated_at: datetime
 
@@ -60,6 +90,10 @@ class CompanyOut(Schema):
     def resolve_deal_card(obj: Membership) -> DealCardLayout:
         # A stored dict missing a key falls back to the default for that key.
         return DealCardLayout(**{**default_deal_card(), **obj.company.deal_card})
+
+    @staticmethod
+    def resolve_deal_sidebar(obj: Membership) -> DealSidebarLayout:
+        return DealSidebarLayout(**{**default_deal_sidebar(), **obj.company.deal_sidebar})
 
     @staticmethod
     def resolve_created_at(obj: Membership) -> datetime:
