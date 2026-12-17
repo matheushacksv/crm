@@ -1,9 +1,13 @@
 <!-- A label/value row of a sidebar section. A hover pencil edits just this row (editing-one, with ✓ / ✕); `editing` shows the editor while the whole section is edited. -->
 <template>
-  <!-- While editing (or when `stacked`), the label goes on top so the value gets the full (narrow) width. -->
-  <div class="group grid gap-x-2 py-1" :class="editing || editingOne || stacked ? 'grid-cols-1 gap-y-1' : 'grid-cols-[6.5rem_minmax(0,1fr)]'" data-testid="field-row">
-    <dt class="pt-0.5 text-xs text-muted">
-      {{ label }}<span v-if="requiredFor" class="text-error" :title="`Obrigatório para entrar em ${requiredFor}`" data-testid="required-mark"> *</span>
+  <!-- With an icon, the icon stands for the label (named on hover). While editing (or when `stacked` without an icon),
+       the label goes on top so the value gets the full (narrow) width. -->
+  <div class="group grid gap-x-2 py-1" :class="layout" data-testid="field-row">
+    <dt class="pt-0.5 text-xs text-muted" :title="iconOnly ? label : undefined">
+      <template v-if="iconOnly">
+        <UIcon :name="icon!" class="size-4" data-testid="row-icon" /><span class="sr-only">{{ label }}</span>
+      </template>
+      <template v-else>{{ label }}</template><span v-if="requiredFor" class="text-error" :title="`Obrigatório para entrar em ${requiredFor}`" data-testid="required-mark"> *</span>
     </dt>
     <dd v-if="editing" class="min-w-0">
       <slot name="editor" />
@@ -33,8 +37,10 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{
+const props = defineProps<{
   label: string
+  /** Lucide icon shown instead of the label (standard fields). */
+  icon?: string
   editable?: boolean
   /** Name of the stage this field is required to enter: marks the label with a red *. */
   requiredFor?: string
@@ -45,4 +51,11 @@ defineProps<{
   saving?: boolean
 }>()
 const emit = defineEmits<{ edit: [], save: [], cancel: [] }>()
+
+const iconOnly = computed(() => !!props.icon && !props.editing && !props.editingOne)
+const layout = computed(() => {
+  if (props.editing || props.editingOne) return 'grid-cols-1 gap-y-1'
+  if (iconOnly.value) return 'grid-cols-[1rem_minmax(0,1fr)]'
+  return props.stacked ? 'grid-cols-1 gap-y-1' : 'grid-cols-[6.5rem_minmax(0,1fr)]'
+})
 </script>

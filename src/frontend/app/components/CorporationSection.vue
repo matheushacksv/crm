@@ -17,6 +17,7 @@
         v-for="row in visibleRows"
         :key="row.key"
         :label="row.label"
+        :icon="row.icon"
         :stacked="row.key === 'tags'"
         :editing="mode === 'all'"
         :editing-one="mode === row.key"
@@ -80,16 +81,16 @@ export interface DealCorporation extends EditableCorporation {
 
 type Key = 'name' | 'cnpj' | 'website' | 'segment' | 'phones' | 'emails' | 'address' | 'owner' | 'tags'
 
-const ROWS: { key: Key, label: string }[] = [
-  { key: 'name', label: 'Nome' },
-  { key: 'cnpj', label: 'CNPJ' },
-  { key: 'website', label: 'Site' },
-  { key: 'segment', label: 'Segmento' },
-  { key: 'phones', label: 'Telefones' },
-  { key: 'emails', label: 'E-mails' },
-  { key: 'address', label: 'Endereço' },
-  { key: 'owner', label: 'Responsável' },
-  { key: 'tags', label: 'Etiquetas' }
+const ROWS: { key: Key, label: string, icon: string }[] = [
+  { key: 'name', label: 'Nome', icon: 'i-lucide-building-2' },
+  { key: 'cnpj', label: 'CNPJ', icon: 'i-lucide-id-card' },
+  { key: 'website', label: 'Site', icon: 'i-lucide-globe' },
+  { key: 'segment', label: 'Segmento', icon: 'i-lucide-briefcase' },
+  { key: 'phones', label: 'Telefones', icon: 'i-lucide-phone' },
+  { key: 'emails', label: 'E-mails', icon: 'i-lucide-mail' },
+  { key: 'address', label: 'Endereço', icon: 'i-lucide-map-pin' },
+  { key: 'owner', label: 'Responsável', icon: 'i-lucide-user-check' },
+  { key: 'tags', label: 'Etiquetas', icon: 'i-lucide-tag' }
 ]
 const TEXT_FIELDS = ['website', 'segment', 'street', 'number', 'complement', 'neighborhood', 'city'] as const
 // The text fields each row edits: each one is sent on its own when it changed.
