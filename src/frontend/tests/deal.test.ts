@@ -76,6 +76,7 @@ const standardRules = (important: string[] = []) =>
   ['value', 'person', 'corporation', 'owner', 'tags'].map(key => ({ key, is_important: important.includes(key), is_required: false, all_stages: true, stage_ids: [] }))
 let FIELDS: ReturnType<typeof field>[] = []
 let STANDARD = standardRules()
+let GROUPS: Record<string, unknown>[] = []
 let PERSON_VALUES: Record<string, unknown> = {}
 let CORPORATION_VALUES: Record<string, unknown> = {}
 const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results })
@@ -92,7 +93,7 @@ function mockApi(
     if (url === '/companies/c1/deals/5/stage-history') return STAGE_HISTORY
     if (url === '/companies/c1/pipelines/7') return PIPELINE
     if (url === '/companies/c1/custom-fields') return page(FIELDS.filter(f => f.entity === opts!.query!.entity))
-    if (url === '/companies/c1/custom-field-groups') return page([])
+    if (url === '/companies/c1/custom-field-groups') return page(GROUPS.filter(g => g.entity === opts!.query!.entity))
     if (url === '/companies/c1/custom-fields/standard') return STANDARD
     if (url === '/companies/c1/people/3') return { custom_fields: PERSON_VALUES }
     if (url === '/companies/c1/corporations/4') return { custom_fields: CORPORATION_VALUES }
@@ -112,7 +113,7 @@ function activitiesPage(query: Record<string, unknown>) {
 }
 
 async function mountDeal() {
-  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealEditModal: true, DealLostModal: true, DealPipelineModal: true, DealRequiredFieldsModal: true } } })
+  const wrapper = await mountSuspended(DealPage, { global: { stubs: { DealLostModal: true, DealPipelineModal: true, DealRequiredFieldsModal: true } } })
   await flushPromises()
   return wrapper
 }
@@ -129,6 +130,7 @@ describe('deal page', () => {
     ACTIVITIES = []
     STAGE_HISTORY = []
     FIELDS = []
+    GROUPS = []
     STANDARD = standardRules()
     PERSON_VALUES = {}
     CORPORATION_VALUES = {}
@@ -146,7 +148,8 @@ describe('deal page', () => {
     }
     expect(text).not.toContain('Motivo da perda')
     const links = wrapper.find('[data-testid="deal-details"]').findAll('a')
-    expect(links.map(a => [a.text(), a.attributes('href')])).toEqual([['Acme SA', '/corporations/4'], ['Ana Lima', '/people/3']])
+    expect(links.map(a => [a.text(), a.attributes('href')])).toEqual([['Ana Lima', '/people/3'], ['Acme SA', '/corporations/4']])
+    expect(wrapper.find('[data-testid="edit-deal"]').exists()).toBe(false)
   })
 
   it('shows why a lost deal was lost', async () => {
@@ -313,28 +316,29 @@ describe('deal page', () => {
     expect(patch).not.toHaveBeenCalled()
   })
 
-  it('edits the deal in a modal, and reloads after saving', async () => {
-    mockApi()
+  it('edits the standard fields in the Negócio section, and reloads after saving', async () => {
+    const patch = mockApi()
     const wrapper = await mountDeal()
-    const modal = () => wrapper.findComponent({ name: 'DealEditModal' })
-    expect(modal().props()).toMatchObject({ open: false, deal: expect.objectContaining({ id: 5 }) })
+    const section = wrapper.find('[data-testid="deal-details"]')
 
-    await wrapper.find('[data-testid="edit-deal"]').trigger('click')
-    expect(modal().props()).toMatchObject({ open: true, focus: undefined })
-
+    await section.find('[data-testid="field-edit-one"]').trigger('click')
+    await section.find('input').setValue('2.000,50')
     request.mockClear()
-    modal().vm.$emit('saved')
+    await section.find('[data-testid="field-save-one"]').trigger('click')
     await flushPromises()
+
+    expect(patch).toHaveBeenCalledWith('/companies/c1/deals/5', { method: 'PATCH', body: { value: '2000.50' } })
     expect(request).toHaveBeenCalledWith('/companies/c1/deals/5')
   })
 
-  it('opens the editor on the value when linked with ?edit=value, then drops the query', async () => {
+  it('opens the Valor editor when linked with ?edit=value, then drops the query', async () => {
     mockApi()
     route.query = { edit: 'value' }
     try {
       const wrapper = await mountDeal()
 
-      expect(wrapper.findComponent({ name: 'DealEditModal' }).props()).toMatchObject({ open: true, focus: 'value' })
+      expect(wrapper.find('[data-testid="deal-details"] [data-testid="field-save-one"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="deal-details"] input[aria-label="Valor"]').exists()).toBe(true)
       expect(navigate).toHaveBeenCalledWith({ query: {} }, { replace: true })
     }
     finally {
@@ -414,6 +418,8 @@ describe('deal page', () => {
   })
 
   describe('custom fields', () => {
+    const sectionTitles = (wrapper: Awaited<ReturnType<typeof mountDeal>>) =>
+      wrapper.find('[data-testid="deal-card"]').findAll('h3').map(h => h.text().replace(/\s+/g, ' '))
     const cards = (wrapper: Awaited<ReturnType<typeof mountDeal>>) =>
       ['deal', 'person', 'corporation'].map(k => wrapper.find(`[data-testid="${k}-custom-fields"]`))
 
@@ -431,7 +437,7 @@ describe('deal page', () => {
       ])
       expect(card.find('a').attributes('href')).toBe('/people/3')
       expect(wrapper.find('[data-testid="deal-details"]').text()).toContain(formatMoney('15000.00'))
-      expect(wrapper.find('[data-testid="deal-custom-fields"]').text()).toContain('Indicação')
+      expect(wrapper.find('[data-testid="deal-card"]').text()).toContain('Indicação')
     })
 
     it('names the member of an important user field', async () => {
@@ -462,7 +468,7 @@ describe('deal page', () => {
 
       const wrapper = await mountDeal()
 
-      const text = wrapper.find('[data-testid="deal-custom-fields"]').text()
+      const text = wrapper.find('[data-testid="deal-card"]').text()
       expect(text).toContain('Em todas')
       expect(text).toContain('Nesta etapa')
       expect(text).not.toContain('Outra etapa')
@@ -474,12 +480,43 @@ describe('deal page', () => {
       const deal = { ...DEAL, custom_fields: { there: 'c' } }
       mockApi(vi.fn((_url: string, opts: { body: Record<string, unknown> }) => ({ ...deal, ...opts.body })), deal)
       const wrapper = await mountDeal()
-      expect(cards(wrapper)[0]!.exists()).toBe(false)
+      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes'])
+      expect(wrapper.find('[data-testid="deal-card"]').text()).not.toContain('Outra etapa')
 
       await stageButtons(wrapper)[2]!.trigger('click')
       await flushPromises()
 
-      expect(cards(wrapper)[0]!.text()).toContain('Outra etapa')
+      expect(wrapper.find('[data-testid="deal-card"]').text()).toContain('Outra etapa')
+    })
+
+    it('says there are no custom fields and links to manage them', async () => {
+      mockApi()
+
+      const wrapper = await mountDeal()
+
+      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes'])
+      const none = wrapper.find('[data-testid="fields-none"]')
+      expect(none.text()).toContain('Nenhum campo personalizado.')
+      expect(none.find('a').attributes('href')).toBe('/settings/fields')
+    })
+
+    it('has a section per field group of this stage, in order, after Detalhes', async () => {
+      FIELDS = [
+        field(1, 'deal', 'a', 'Solta'),
+        field(2, 'deal', 'b', 'Do segundo', { group_id: 2 }),
+        field(3, 'deal', 'c', 'Do primeiro', { group_id: 1 }),
+        field(4, 'deal', 'd', 'Só na etapa 3', { group_id: 3, all_stages: false, stage_ids: [3] })
+      ]
+      GROUPS = [
+        { id: 2, entity: 'deal', name: 'Segundo', position: 1 },
+        { id: 1, entity: 'deal', name: 'Primeiro', position: 0 },
+        { id: 3, entity: 'deal', name: 'Terceiro', position: 2 }
+      ]
+      mockApi(undefined, { ...DEAL, custom_fields: { a: 'x', c: 'y' } })
+
+      const wrapper = await mountDeal()
+
+      expect(sectionTitles(wrapper)).toEqual(['Negócio', 'Detalhes', 'Primeiro1/1', 'Segundo0/1'])
     })
 
     it('shows the person and corporation fields with their values and titles', async () => {
@@ -490,8 +527,7 @@ describe('deal page', () => {
 
       const wrapper = await mountDeal()
 
-      const [deal, person, corporation] = cards(wrapper)
-      expect(deal!.exists()).toBe(false)
+      const [, person, corporation] = cards(wrapper)
       expect(person!.text()).toContain('Pessoa · Ana Lima')
       expect(person!.text()).toContain('Diretora')
       expect(corporation!.text()).toContain('Empresa · Acme SA')
