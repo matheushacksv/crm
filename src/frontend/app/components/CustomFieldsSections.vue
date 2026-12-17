@@ -37,8 +37,5 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [] }>()
 
 const ungrouped = computed(() => props.fields.filter(f => f.group_id === null))
-const sections = computed(() => [...props.groups]
-  .sort((a, b) => a.position - b.position)
-  .map(group => ({ ...group, fields: props.fields.filter(f => f.group_id === group.id) }))
-  .filter(group => group.fields.length))
+const sections = computed(() => groupedFields(props.fields, props.groups))
 </script>

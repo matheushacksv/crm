@@ -40,6 +40,7 @@
           data-testid="fields-edit-all"
           @click="emit('edit')"
         />
+        <SectionMenu v-if="sectionKey" :section-key="sectionKey" :title="title" :fields="fields" />
       </div>
     </div>
 
@@ -67,9 +68,13 @@ withDefaults(defineProps<{
   highlight?: boolean
   /** Just the content, with no header or padding: nested in another section. */
   bare?: boolean
+  /** Key of this section in the deal page layout: shows the owner/admin ⋯ menu for it. */
+  sectionKey?: string
+  /** Its fields in default order, for the menu. */
+  fields?: { key: string, label: string }[]
   saving?: boolean
   error?: string
-}>(), { canEdit: true, canFilter: true, count: '', error: '' })
+}>(), { canEdit: true, canFilter: true, count: '', error: '', sectionKey: '', fields: () => [] })
 const emit = defineEmits<{ edit: [], cancel: [], save: [] }>()
 const showEmpty = defineModel<boolean>('showEmpty', { default: false })
 
