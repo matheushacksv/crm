@@ -24,6 +24,7 @@ from app.customfields.models import (
     OPTION_TYPES,
     FieldDefinition,
     FieldEntity,
+    FieldGroup,
     FieldOption,
     FieldType,
     StandardDealField,
@@ -33,8 +34,9 @@ from app.deals.models import Deal
 from app.pipelines.models import Stage
 
 DUPLICATE_NAME = "A field with this name already exists."
+DUPLICATE_GROUP = "A group with this name already exists."
 LAST_OPTION = "A field of this type must have at least one option."
-UPDATABLE_FIELDS = frozenset({"name", "is_important", "required_stage_ids", "options"})
+UPDATABLE_FIELDS = frozenset({"name", "is_important", "required_stage_ids", "options", "group_id"})
 IMMUTABLE_FIELDS = frozenset({"key", "entity", "field_type"})
 KEY_MAX_LENGTH = 45  # leaves room for a `_NN` suffix within the 50-char column
 TEMP_LABEL = "~tmp~{}"
@@ -157,6 +159,15 @@ def _validate_options_for_type(field_type: str, count: int) -> None:
         raise InvalidData("Only single_option and multiple_options fields accept options.")
 
 
+def _group(actor: Membership, group_id: int | None, entity: str) -> FieldGroup | None:
+    if group_id is None:
+        return None
+    group = FieldGroup.objects.for_tenant(actor).filter(pk=group_id, entity=entity).first()
+    if group is None:
+        raise InvalidData("Unknown group.")
+    return group
+
+
 def _insert_field(
     company: Company,
     *,
@@ -166,6 +177,7 @@ def _insert_field(
     is_important: bool,
     stages: Sequence[Stage],
     labels: Sequence[str],
+    group: FieldGroup | None = None,
 ) -> FieldDefinition:
     if name_taken(company.pk, entity, name):
         raise Conflict(DUPLICATE_NAME)
@@ -178,6 +190,7 @@ def _insert_field(
                 key=_generate_key(company.pk, entity, name),
                 field_type=field_type,
                 is_important=is_important,
+                group=group,
                 position=_alive_of(company.pk, entity).count(),
             )
             field.required_stages.set(stages)
@@ -222,6 +235,7 @@ def create_field(
     is_important: bool = False,
     required_stage_ids: Iterable[int] = (),
     options: Sequence[str] = (),
+    group_id: int | None = None,
 ) -> FieldDefinition:
     _require_manager(actor)
     if entity not in FieldEntity.values:
@@ -235,6 +249,7 @@ def create_field(
     validate_rule(
         company_id=actor.company_id, entity=entity, is_important=is_important, stages=stages
     )
+    group = _group(actor, group_id, entity)
     _lock_company(actor.company_id)
     return _insert_field(
         actor.company,
@@ -244,12 +259,14 @@ def create_field(
         is_important=is_important,
         stages=stages,
         labels=labels,
+        group=group,
     )
 
 
 @transaction.atomic
 def update_field(*, actor: Membership, field_id: int, **fields: Any) -> FieldDefinition:
-    """Update name, is_important, required_stage_ids and/or the option list.
+    """Update name, is_important, required_stage_ids, group_id (null ungroups) and/or
+    the option list.
 
     `required_stage_ids` replaces the whole set. Turning a requirement on does NOT
     validate existing deals: it only applies when a deal enters one of the stages.
@@ -286,6 +303,9 @@ def update_field(*, actor: Membership, field_id: int, **fields: Any) -> FieldDef
     if "is_important" in fields:
         field.is_important = bool(fields["is_important"])
         update_fields.append("is_important")
+    if "group_id" in fields:
+        field.group = _group(actor, fields["group_id"], field.entity)
+        update_fields.append("group")
     if update_fields:
         try:
             with transaction.atomic():
@@ -392,8 +412,10 @@ def restore_field(field: FieldDefinition) -> None:
         raise Conflict(DUPLICATE_NAME)
     position = _alive_of(field.company_id, field.entity).count()
     now = timezone.now()
+    if field.group_id is not None and not FieldGroup.objects.filter(pk=field.group_id).exists():
+        field.group = None
     FieldDefinition.all_objects.filter(pk=field.pk).update(
-        deleted_at=None, updated_at=now, position=position
+        deleted_at=None, updated_at=now, position=position, group=field.group_id
     )
     field.deleted_at = None
     field.updated_at = now
@@ -433,6 +455,119 @@ def prepare_new_field(field: FieldDefinition) -> None:
     generated key and its place at the end of the entity's list."""
     field.key = _generate_key(field.company_id, field.entity, field.name)
     field.position = _alive_of(field.company_id, field.entity).count()
+
+
+# ---------- groups ----------
+
+
+def _alive_groups(company_id: Any, entity: str) -> QuerySet[FieldGroup]:
+    return FieldGroup.objects.for_company(company_id).filter(entity=entity)
+
+
+def _renumber_groups(groups: Sequence[FieldGroup]) -> None:
+    now = timezone.now()
+    changed = []
+    for index, group in enumerate(groups):
+        if group.position != index:
+            group.position = index
+            group.updated_at = now
+            changed.append(group)
+    if changed:
+        FieldGroup.objects.bulk_update(changed, ["position", "updated_at"])
+
+
+def group_name_taken(
+    company_id: Any, entity: str, name: str, *, exclude_id: int | None = None
+) -> bool:
+    taken = _alive_groups(company_id, entity).filter(name__iexact=name)
+    if exclude_id is not None:
+        taken = taken.exclude(pk=exclude_id)
+    return taken.exists()
+
+
+def list_groups(actor: Membership, *, filters: Q | None = None) -> QuerySet[FieldGroup]:
+    return FieldGroup.objects.for_tenant(actor).filter(filters or Q())
+
+
+@transaction.atomic
+def create_group(*, actor: Membership, entity: str, name: str) -> FieldGroup:
+    _require_manager(actor)
+    if entity not in FieldEntity.values:
+        raise InvalidData(f"Unknown entity: {entity}.")
+    name = _clean_name(name)
+    _lock_company(actor.company_id)
+    if group_name_taken(actor.company_id, entity, name):
+        raise Conflict(DUPLICATE_GROUP)
+    return FieldGroup.objects.create(
+        company=actor.company,
+        entity=entity,
+        name=name,
+        position=_alive_groups(actor.company_id, entity).count(),
+    )
+
+
+@transaction.atomic
+def update_group(*, actor: Membership, group_id: int, name: str) -> FieldGroup:
+    _require_manager(actor)
+    get_for_tenant(FieldGroup, actor, group_id)  # NotFound before locking
+    _lock_company(actor.company_id)
+    group = FieldGroup.objects.for_tenant(actor).select_for_update().get(pk=group_id)
+    name = _clean_name(name)
+    if group_name_taken(actor.company_id, group.entity, name, exclude_id=group.pk):
+        raise Conflict(DUPLICATE_GROUP)
+    group.name = name
+    group.save(update_fields=["name", "updated_at"])
+    return group
+
+
+@transaction.atomic
+def reorder_groups(*, actor: Membership, entity: str, group_ids: Sequence[int]) -> list[FieldGroup]:
+    _require_manager(actor)
+    if entity not in FieldEntity.values:
+        raise InvalidData(f"Unknown entity: {entity}.")
+    _lock_company(actor.company_id)
+    groups = {g.pk: g for g in _alive_groups(actor.company_id, entity)}
+    if len(group_ids) != len(set(group_ids)) or set(group_ids) != set(groups):
+        raise InvalidData("group_ids must list every group of the entity exactly once.")
+    _renumber_groups([groups[pk] for pk in group_ids])
+    return list(_alive_groups(actor.company_id, entity))
+
+
+def delete_group(*, actor: Membership, group_id: int) -> None:
+    _require_manager(actor)
+    soft_delete_group(get_for_tenant(FieldGroup, actor, group_id))
+
+
+@transaction.atomic
+def soft_delete_group(group: FieldGroup) -> None:
+    """Staff-level (no actor): used by the API and the admin. Its alive fields
+    become ungrouped and the remaining groups are renumbered."""
+    _lock_company(group.company_id)
+    now = timezone.now()
+    FieldDefinition.objects.filter(group=group).update(group=None)
+    FieldGroup.all_objects.filter(pk=group.pk).update(deleted_at=now, updated_at=now)
+    group.deleted_at = now
+    group.updated_at = now
+    _renumber_groups(list(_alive_groups(group.company_id, group.entity)))
+
+
+@transaction.atomic
+def restore_group(group: FieldGroup) -> None:
+    """Staff-level: bring the group back at the end of its entity's list (empty)."""
+    if group.deleted_at is None:
+        return
+    _lock_company(group.company_id)
+    if group_name_taken(group.company_id, group.entity, group.name):
+        raise Conflict(DUPLICATE_GROUP)
+    position = _alive_groups(group.company_id, group.entity).count()
+    group.restore()
+    FieldGroup.all_objects.filter(pk=group.pk).update(position=position)
+    group.position = position
+
+
+def prepare_new_group(group: FieldGroup) -> None:
+    """Staff-level: place a group created in the admin at the end of its entity's list."""
+    group.position = _alive_groups(group.company_id, group.entity).count()
 
 
 # ---------- values ----------

@@ -25,6 +25,7 @@ class FieldIn(Schema):
     is_important: bool = False
     required_stage_ids: list[int] = Field(default_factory=list)
     options: list[OptionLabel] = Field(default_factory=list)
+    group_id: int | None = None
 
 
 class FieldPatch(Schema):
@@ -37,6 +38,7 @@ class FieldPatch(Schema):
     is_important: bool | None = None
     required_stage_ids: list[int] | None = None
     options: list[OptionIn] | None = None
+    group_id: int | None = None  # null ungroups
 
     @model_validator(mode="after")
     def _reject_null_for_required_fields(self) -> "FieldPatch":
@@ -65,6 +67,7 @@ class FieldOut(Schema):
     field_type: FieldType
     is_important: bool
     required_stage_ids: list[int]
+    group_id: int | None
     position: int
     options: list[OptionOut]
     created_at: datetime
@@ -102,3 +105,30 @@ class StandardFieldOut(Schema):
 class FieldFilter(TenantFilter):
     entity: Annotated[FieldEntity | None, FilterLookup("entity")] = None
     field_type: Annotated[FieldType | None, FilterLookup("field_type")] = None
+
+
+class GroupIn(Schema):
+    entity: FieldEntity
+    name: FieldName
+
+
+class GroupPatch(Schema):
+    name: FieldName
+
+
+class GroupOrderIn(Schema):
+    entity: FieldEntity
+    group_ids: Annotated[list[int], Field(min_length=1)]
+
+
+class GroupOut(Schema):
+    id: int
+    entity: FieldEntity
+    name: str
+    position: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class GroupFilter(TenantFilter):
+    entity: Annotated[FieldEntity | None, FilterLookup("entity")] = None

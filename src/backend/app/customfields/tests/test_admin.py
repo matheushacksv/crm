@@ -360,3 +360,54 @@ def test_field_definition_admin_rejects_rules_on_non_deal(admin_client, company,
 def test_standard_deal_field_admin_invalid_form_is_a_form_error(admin_client):
     response = admin_client.post(url("standarddealfield_add"), {"key": "value"})
     assert response.status_code == 200
+
+
+class TestGroupAdmin:
+    @pytest.fixture
+    def group(self, team):
+        return services.create_group(actor=team["owner"], entity="person", name="Contact")
+
+    def test_registration_and_pages(self, admin_client, group):
+        from app.customfields.admin import FieldGroupAdmin
+        from app.customfields.models import FieldGroup
+
+        assert isinstance(admin.site._registry[FieldGroup], FieldGroupAdmin)
+        for name, args in [
+            ("fieldgroup_changelist", ()),
+            ("fieldgroup_add", ()),
+            ("fieldgroup_change", (group.pk,)),
+        ]:
+            assert admin_client.get(url(name, *args)).status_code == 200, name
+        assert admin_client.get(url("fieldgroup_delete", group.pk)).status_code == 403
+
+    def test_search_and_filter(self, admin_client, group):
+        response = admin_client.get(url("fieldgroup_changelist"), {"q": "contact"})
+        assert list(response.context["cl"].result_list) == [group]
+        response = admin_client.get(url("fieldgroup_changelist"), {"deleted": "yes"})
+        assert list(response.context["cl"].result_list) == []
+
+    def test_add_appends_and_rejects_duplicates(self, admin_client, team, group):
+        data = {"company": team["owner"].company_id, "entity": "person", "name": " Extra "}
+        admin_client.post(url("fieldgroup_add"), data)
+        from app.customfields.models import FieldGroup
+
+        assert [(g.name, g.position) for g in FieldGroup.objects.all()] == [
+            ("Contact", 0),
+            ("Extra", 1),
+        ]
+        response = admin_client.post(url("fieldgroup_add"), {**data, "name": "contact"})
+        assert response.status_code == 200
+        assert FieldGroup.objects.count() == 2
+
+    def test_soft_delete_ungroups_and_restore(self, admin_client, team, group):
+        from app.customfields.models import FieldGroup
+
+        f = services.create_field(
+            actor=team["owner"], entity="person", name="S", field_type="text", group_id=group.pk
+        )
+        action(admin_client, "fieldgroup", "soft_delete_selected", [group])
+        assert not FieldGroup.objects.exists()
+        f.refresh_from_db()
+        assert f.group_id is None
+        action(admin_client, "fieldgroup", "restore_selected", [group])
+        assert FieldGroup.objects.get().position == 0

@@ -25,6 +25,31 @@ class FieldType(models.TextChoices):
 OPTION_TYPES = {FieldType.SINGLE_OPTION, FieldType.MULTIPLE_OPTIONS}
 
 
+class FieldGroup(TenantModel):
+    """A named block of custom fields of one entity. Only custom fields go in
+    groups. Services keep positions of alive groups contiguous (0..n-1) per entity."""
+
+    entity = models.CharField(max_length=20, choices=FieldEntity.choices)
+    name = models.CharField(max_length=100)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["entity", "position", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                "company",
+                "entity",
+                condition=models.Q(deleted_at__isnull=True),
+                name="unique_alive_field_group_name_per_company_entity",
+                violation_error_message="A group with this name already exists.",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class FieldDefinition(TenantModel):
     """A company-defined extra field on people, corporations or deals.
 
@@ -40,6 +65,10 @@ class FieldDefinition(TenantModel):
     # while empty (see `services.missing_required_fields`).
     is_important = models.BooleanField(default=False)
     required_stages = models.ManyToManyField("pipelines.Stage", blank=True, related_name="+")
+    # null = ungrouped. Same company and entity (checked by the services).
+    group = models.ForeignKey(
+        FieldGroup, null=True, blank=True, on_delete=models.SET_NULL, related_name="fields"
+    )
     # Services keep positions of alive fields contiguous (0..n-1) per entity.
     position = models.PositiveIntegerField(default=0)
 
