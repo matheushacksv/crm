@@ -171,7 +171,7 @@ describe('deal required fields modal', () => {
     await setValue(field$('Origem'), 'Site')
     await submit()
 
-    expect(document.querySelector('[data-testid="required-error"]')!.textContent).toContain('Fill in the required fields')
+    expect(document.querySelector('[data-testid="required-error"]')!.textContent).toContain('Preencha os campos obrigatórios desta etapa: Origem.')
     expect(events.open).toEqual([])
     expect(events.moved).toEqual([])
   })

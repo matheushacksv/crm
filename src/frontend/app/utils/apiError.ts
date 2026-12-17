@@ -30,6 +30,18 @@ function validationItemMessage(item: unknown): string | null {
   return field ? `${field}: ${item.msg}` : item.msg
 }
 
+// The one API message shown in Portuguese for now (deal stage moves, incl. bulk); the rest awaits i18n.
+const REQUIRED_PREFIX = 'Fill in the required fields for this stage: '
+const STANDARD_FIELD_NAMES: Record<string, string> = {
+  Value: 'Valor', Person: 'Pessoa', Corporation: 'Empresa', Owner: 'Responsável', Tags: 'Etiquetas'
+}
+
+function translate(detail: string): string {
+  if (!detail.startsWith(REQUIRED_PREFIX)) return detail
+  const names = detail.slice(REQUIRED_PREFIX.length).replace(/\.$/, '').split(', ')
+  return `Preencha os campos obrigatórios desta etapa: ${names.map(n => STANDARD_FIELD_NAMES[n] ?? n).join(', ')}.`
+}
+
 /** Human-readable (pt-BR) message for any error thrown by the API client. */
 export function apiErrorMessage(error: unknown, fallback = UNKNOWN_MESSAGE): string {
   const status = apiErrorStatus(error)
@@ -46,7 +58,7 @@ export function apiErrorMessage(error: unknown, fallback = UNKNOWN_MESSAGE): str
   const data = (error as ErrorLike).data
   if (isObject(data)) {
     const detail = data.detail
-    if (typeof detail === 'string' && detail) return detail
+    if (typeof detail === 'string' && detail) return translate(detail)
     if (Array.isArray(detail)) {
       const messages = detail.map(validationItemMessage).filter((m): m is string => !!m)
       if (messages.length) return messages.join(' ')

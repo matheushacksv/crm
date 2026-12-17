@@ -24,6 +24,12 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(error)).toBe('email: Invalid email Field required')
   })
 
+  it('translates the required fields message, standard field names included', () => {
+    const detail = 'Fill in the required fields for this stage: Value, Tags, Origem do lead.'
+    expect(apiErrorMessage(httpError(422, { detail })))
+      .toBe('Preencha os campos obrigatórios desta etapa: Valor, Etiquetas, Origem do lead.')
+  })
+
   it('maps 429 to the throttling message', () => {
     expect(apiErrorMessage(httpError(429, { detail: 'Request was throttled.' })))
       .toBe('Muitas tentativas. Aguarde um minuto e tente novamente.')
