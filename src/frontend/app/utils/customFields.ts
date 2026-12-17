@@ -76,10 +76,6 @@ export interface RulePipeline {
   stages: { id: number, name: string }[]
 }
 
-/** Stage picker items, one labelled group per pipeline. */
-export const stagePickerItems = (pipelines: RulePipeline[]): { type?: 'label', label: string, value?: number }[][] =>
-  pipelines.map(p => [{ type: 'label', label: p.name }, ...p.stages.map(s => ({ label: s.name, value: s.id }))])
-
 /** "Funil › Etapa" names of the given stages, in pipeline/stage order. */
 export const stageNames = (ids: number[], pipelines: RulePipeline[]) =>
   pipelines.flatMap(p => p.stages.filter(s => ids.includes(s.id)).map(s => `${p.name} › ${s.name}`))

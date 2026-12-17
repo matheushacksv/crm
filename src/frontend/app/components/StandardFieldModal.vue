@@ -1,6 +1,6 @@
 <!-- Edits the important / required-in-stages settings of a standard deal field. -->
 <template>
-  <UModal v-model:open="open" :title="field?.name">
+  <UModal v-model:open="open" :title="field?.name" :ui="{ content: 'sm:max-w-3xl' }">
     <template #body>
       <div class="space-y-4">
         <UAlert
@@ -11,7 +11,11 @@
           :description="errorMessage"
           data-testid="standard-error"
         />
-        <FieldRulesInputs v-model:important="important" v-model:stages="stages" :pipelines="pipelines" />
+        <FieldRulesLayout v-model:important="important" v-model:stages="stages" v-model:required="required" :pipelines="pipelines">
+          <UFormField label="Tipo">
+            <UInput :model-value="field?.type" disabled class="w-full" />
+          </UFormField>
+        </FieldRulesLayout>
       </div>
     </template>
 
@@ -34,6 +38,7 @@ const { company } = useCompany()
 
 const important = ref(false)
 const stages = ref<number[]>([])
+const required = ref(false)
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -41,10 +46,15 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   important.value = props.rule?.is_important ?? false
   stages.value = [...props.rule?.required_stage_ids ?? []]
+  required.value = stages.value.length > 0
   errorMessage.value = ''
 }, { immediate: true })
 
 async function save() {
+  if (required.value && !stages.value.length) {
+    errorMessage.value = 'Escolha ao menos uma etapa.'
+    return
+  }
   if (!company.value || !props.field?.key) return
   saving.value = true
   try {

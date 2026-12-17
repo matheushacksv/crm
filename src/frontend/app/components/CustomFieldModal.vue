@@ -1,8 +1,14 @@
 <!-- Creates or edits a custom field: name, type (fixed once created), its options in order (option types) and, on deals, the important / required-in-stages settings. -->
 <template>
-  <UModal v-model:open="open" :title="field ? 'Editar campo' : 'Novo campo'">
+  <UModal v-model:open="open" :title="field ? 'Editar campo' : 'Novo campo'" :ui="{ content: entity === 'deal' ? 'sm:max-w-3xl' : undefined }">
     <template #body>
-      <div class="space-y-4">
+      <FieldRulesLayout
+        v-model:important="important"
+        v-model:stages="stages"
+        v-model:required="required"
+        :rules="entity === 'deal'"
+        :pipelines="pipelines"
+      >
         <UAlert
           v-if="errorMessage"
           color="error"
@@ -42,13 +48,7 @@
             />
           </div>
         </UFormField>
-        <FieldRulesInputs
-          v-if="entity === 'deal'"
-          v-model:important="important"
-          v-model:stages="stages"
-          :pipelines="pipelines"
-        />
-      </div>
+      </FieldRulesLayout>
     </template>
 
     <template #footer>
@@ -73,6 +73,7 @@ const fieldType = ref<FieldType>('text')
 const options = ref<{ id: number | null, label: string }[]>([])
 const important = ref(false)
 const stages = ref<number[]>([])
+const required = ref(false)
 const saving = ref(false)
 const errorMessage = ref('')
 
@@ -84,6 +85,7 @@ watch(open, (isOpen) => {
   options.value = props.field?.options.map(o => ({ id: o.id, label: o.label })) ?? [{ id: null, label: '' }]
   important.value = props.field?.is_important ?? false
   stages.value = [...props.field?.required_stage_ids ?? []]
+  required.value = stages.value.length > 0
   errorMessage.value = ''
 }, { immediate: true })
 
@@ -91,6 +93,7 @@ async function save() {
   const labels = options.value.map(o => ({ ...o, label: o.label.trim() })).filter(o => o.label)
   if (!name.value.trim()) errorMessage.value = 'Informe o nome.'
   else if (hasOptions(fieldType.value) && !labels.length) errorMessage.value = 'Informe ao menos uma opção.'
+  else if (required.value && !stages.value.length) errorMessage.value = 'Escolha ao menos uma etapa.'
   else errorMessage.value = ''
   if (errorMessage.value || !company.value) return
 

@@ -2,7 +2,6 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import USelect from '@nuxt/ui/components/Select.vue'
-import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import { UApp } from '#components'
 import SettingsFieldsPage from '~/pages/settings/fields.vue'
@@ -37,6 +36,15 @@ function serve(fields = [PROPOSAL, SOURCE]) {
   })
 }
 
+// UCheckbox may put the test id on its button or on a wrapper.
+const buttonOf = (el: HTMLElement) => el.matches('button') ? el : el.querySelector<HTMLElement>('button')!
+const box = (testid: string, index: number) => buttonOf(all(testid)[index]!)
+const checked = (testid: string) => all(testid).map((el) => {
+  const state = buttonOf(el).getAttribute('aria-checked')
+  return state === 'mixed' ? 'indeterminate' : state === 'true'
+})
+const switchOf = (wrapper: { findAllComponents: typeof import('@vue/test-utils').VueWrapper.prototype.findAllComponents }, testid: string) =>
+  wrapper.findAllComponents(USwitch).find(s => s.vm.$attrs['data-testid'] === testid)!
 const rowsOf = (testid: string) => [...document.querySelectorAll(`[data-testid="${testid}"] tbody tr`)]
   .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent?.trim()))
 
@@ -183,6 +191,29 @@ describe('custom fields settings', () => {
     expect(all('standard-edit')).toHaveLength(5)
   })
 
+  it('picks stages per funnel only when required', async () => {
+    const wrapper = await mountPage()
+    await click(all('standard-edit')[1]!)
+    expect(all('stage-option')).toHaveLength(0)
+
+    switchOf(wrapper, 'field-required').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    await click(all('standard-save')[0]!)
+    expect(all('standard-error')[0]!.textContent).toContain('Escolha ao menos uma etapa.')
+    expect(write).not.toHaveBeenCalled()
+
+    await click(box('stage-pipeline', 0))
+    expect(checked('stage-option')).toEqual([true, true])
+    await click(box('stage-pipeline', 0))
+    expect(checked('stage-option')).toEqual([false, false])
+    await click(box('stage-option', 1))
+    switchOf(wrapper, 'field-required').vm.$emit('update:modelValue', false)
+    await flushPromises()
+    switchOf(wrapper, 'field-required').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(checked('stage-option')).toEqual([false, false])
+  })
+
   it('lists the standard fields of people without rules', async () => {
     await mountPage()
     const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes('Pessoas'))!
@@ -198,14 +229,16 @@ describe('custom fields settings', () => {
     const wrapper = await mountPage()
 
     await click(all('standard-edit')[0]!)
-    wrapper.findAllComponents(USwitch).find(s => s.vm.$attrs['data-testid'] === 'field-important')!.vm.$emit('update:modelValue', false)
-    wrapper.findAllComponents(USelectMenu).find(s => s.vm.$attrs['data-testid'] === 'field-stages')!.vm.$emit('update:modelValue', [71, 72])
-    await flushPromises()
+    expect(checked('stage-option')).toEqual([false, true])
+    expect(checked('stage-pipeline')).toEqual(['indeterminate'])
+    switchOf(wrapper, 'field-important').vm.$emit('update:modelValue', false)
+    await click(box('stage-option', 0))
+    expect(checked('stage-pipeline')).toEqual([true])
     await click(all('standard-save')[0]!)
 
     expect(write).toHaveBeenCalledWith('/companies/c1/custom-fields/standard/value', {
       method: 'PATCH',
-      body: { is_important: false, required_stage_ids: [71, 72] }
+      body: { is_important: false, required_stage_ids: [72, 71] }
     })
 
     write.mockRejectedValueOnce(new Error('boom'))
