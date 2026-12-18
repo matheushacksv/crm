@@ -5,10 +5,11 @@
       :default-size="16"
       :min-size="14"
       :max-size="20"
-      :ui="{ footer: 'border-t border-default' }">
+      :ui="{ root: 'bg-(--app-sidebar-bg) border-(--app-sidebar-border)', content: 'bg-(--app-sidebar-bg)', footer: 'border-t border-(--app-sidebar-border)' }">
       <template #header="{ collapsed }">
         <div class="flex min-w-0 items-center gap-2.5">
-          <AppLogo class="h-5 w-auto shrink-0" />
+          <!-- Collapsed, the menu is 2rem wide inside: the logo shrinks to fit. -->
+          <AppLogo class="shrink-0" :class="collapsed ? 'h-auto w-full' : 'h-5 w-auto'" />
           <USelect
             v-if="!collapsed && companies.length > 1"
             :model-value="company?.id"
@@ -32,6 +33,7 @@
           :collapsed="collapsed"
           :items="navItems"
           orientation="vertical"
+          :ui="{ link: 'before:rounded-full' }"
         />
       </template>
 
@@ -76,6 +78,10 @@ useReminders().start()
 const route = useRoute()
 
 // A section stays highlighted on its detail pages (the list and /deals/7 are the funnel's, /people/7 the people's).
+// The active item is a solid green pill (brand-700: white text reads on it in both themes).
+const ACTIVE = { class: 'text-white hover:text-white before:bg-brand-700 hover:before:bg-brand-700', ui: { linkLeadingIcon: 'text-white group-hover:text-white' } }
+const navItem = (item: NavigationMenuItem): NavigationMenuItem => item.active ? { ...item, ...ACTIVE } : item
+
 const navItems = computed<NavigationMenuItem[]>(() => [
   { label: 'Negócios', icon: 'i-lucide-kanban', to: '/', active: route.path === '/' || route.path.startsWith('/deals') },
   { label: 'Pessoas', icon: 'i-lucide-users', to: '/people', active: route.path.startsWith('/people') },
@@ -84,7 +90,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   ...(company.value?.role === 'owner' || company.value?.role === 'admin'
     ? [{ label: 'Configurações', icon: 'i-lucide-settings', to: '/settings', active: route.path.startsWith('/settings') }]
     : [])
-])
+].map(navItem))
 
 // An open deal or person belongs to the old company, so go back to the funnel.
 async function onSwitch(id: string) {
