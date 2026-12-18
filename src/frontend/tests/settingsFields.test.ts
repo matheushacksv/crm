@@ -387,5 +387,6 @@ describe('settings page', () => {
 
     expect(wrapper.text()).toContain('Configurações')
     expect(wrapper.find('a[href="/settings/fields"]').text()).toContain('Campos personalizados')
+    expect(wrapper.find('a[href="/settings/company"]').text()).toContain('Configurações da empresa')
   })
 })
