@@ -31,6 +31,7 @@ SHAPE = {
     "currency",
     "status",
     "lost_reason",
+    "lost_reason_detail",
     "lost_note",
     "pipeline_id",
     "stage_id",
@@ -410,6 +411,9 @@ class TestDetailUpdateDelete:
             {"status": "bogus"},
             {"lost_reason": "x" * 256},
             {"lost_reason": "too early"},  # deal is open
+            {"lost_reason_detail": None},
+            {"lost_reason_detail": "x" * 256},
+            {"status": "lost", "lost_reason": "Outro"},  # the detail is missing
             {"person_id": None},  # the last link
             {"person_id": 999999},
             {"stage_id": 999999},
@@ -463,6 +467,9 @@ class TestDetailUpdateDelete:
         assert reopened["status"] == "open"
         assert reopened["lost_reason"] == reopened["lost_note"] == ""
         assert reopened["won_at"] is reopened["lost_at"] is reopened["closed_at"] is None
+        other = {"status": "lost", "lost_reason": "Outro", "lost_reason_detail": "NÃO quis comprar"}
+        out = patch(client, company, deal, other).json()
+        assert out["lost_reason_detail"] == "Não quis comprar"
 
     @pytest.mark.parametrize("role", ALL_ROLES)
     def test_every_role_can_delete(self, as_, company, deal, role):

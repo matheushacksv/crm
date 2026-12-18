@@ -43,6 +43,7 @@ DEAL_FIELDS = frozenset(
         "tag_ids",
         "status",
         "lost_reason",
+        "lost_reason_detail",
         "lost_note",
         "custom_fields",
     }
@@ -272,13 +273,32 @@ def create_deal(
     return get_deal(actor, deal.pk)
 
 
-def _apply_status(deal: Deal, status: str, lost_reason: str | None, lost_note: str | None) -> None:
+# A reason with one of these names (any case) asks for a typed detail.
+OTHER_LOST_REASONS = frozenset({"outro", "outros"})
+
+
+def _sentence(text: str) -> str:
+    """One spacing and casing for typed reasons, so "NÃO quis comprar" and "não  quis comprar"
+    are the same reason: single spaces, first letter upper case, the rest lower case."""
+    text = " ".join(text.split()).lower()
+    return text[:1].upper() + text[1:]
+
+
+def _apply_status(
+    deal: Deal,
+    status: str,
+    lost_reason: str | None,
+    lost_note: str | None,
+    lost_reason_detail: str | None = None,
+) -> None:
     if status not in DealStatus.values:
         raise InvalidData("Invalid status.")
     if lost_reason is not None and status != DealStatus.LOST:
         raise InvalidData("lost_reason is only allowed for lost deals.")
     if lost_note is not None and status != DealStatus.LOST:
         raise InvalidData("lost_note is only allowed for lost deals.")
+    if lost_reason_detail is not None and status != DealStatus.LOST:
+        raise InvalidData("lost_reason_detail is only allowed for lost deals.")
     if status != deal.status:
         now = timezone.now()
         deal.status = DealStatus(status)
@@ -286,11 +306,27 @@ def _apply_status(deal: Deal, status: str, lost_reason: str | None, lost_note: s
         deal.lost_at = now if status == DealStatus.LOST else None
         deal.closed_at = None if status == DealStatus.OPEN else now
         deal.lost_reason = ""
+        deal.lost_reason_detail = ""
         deal.lost_note = ""
     if lost_reason is not None:
         deal.lost_reason = lost_reason.strip()
     if lost_note is not None:
         deal.lost_note = lost_note.strip()
+    if lost_reason is not None or lost_reason_detail is not None:
+        _apply_detail(deal, lost_reason_detail)
+
+
+def _apply_detail(deal: Deal, detail: str | None) -> None:
+    """Reason "Outro" needs the typed detail; others have none (a stale one is dropped)."""
+    if deal.lost_reason.casefold() not in OTHER_LOST_REASONS:
+        if detail:
+            raise InvalidData("lost_reason_detail is only allowed when the reason is Other.")
+        deal.lost_reason_detail = ""
+        return
+    if detail is not None:
+        deal.lost_reason_detail = _sentence(detail)
+    if not deal.lost_reason_detail:
+        raise InvalidData("Describe the reason when it is Other.")
 
 
 @transaction.atomic
@@ -327,7 +363,11 @@ def update_deal(*, actor: Membership, deal_id: int, **fields: Any) -> Deal:
             actor, FieldEntity.DEAL, fields["custom_fields"], current=deal.custom_fields
         )
     _apply_status(
-        deal, fields.get("status", deal.status), fields.get("lost_reason"), fields.get("lost_note")
+        deal,
+        fields.get("status", deal.status),
+        fields.get("lost_reason"),
+        fields.get("lost_note"),
+        fields.get("lost_reason_detail"),
     )
     with pghistory.context(user=actor.user_id):
         deal.save()

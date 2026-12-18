@@ -41,6 +41,7 @@ class DealAdmin(SoftDeleteAdmin):
         "currency",
         "status",
         "lost_reason",
+        "lost_reason_detail",
         "lost_note",
         "person",
         "corporation",

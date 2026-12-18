@@ -56,6 +56,7 @@ class DealPatch(Schema):
     tag_ids: list[int] | None = None
     status: DealStatus | None = None
     lost_reason: LostReason | None = None
+    lost_reason_detail: LostReason | None = None
     lost_note: str | None = None
     custom_fields: dict[str, Any] | None = None
 
@@ -104,6 +105,7 @@ class DealBulkChanges(Schema):
     tags: TagChange | None = None
     status: DealStatus | None = None
     lost_reason: LostReason | None = None
+    lost_reason_detail: LostReason | None = None
     lost_note: str | None = None
     custom_fields: dict[str, Any] | None = None
 
@@ -147,6 +149,7 @@ class DealOut(Schema):
     currency: str
     status: str
     lost_reason: str
+    lost_reason_detail: str
     lost_note: str
     pipeline_id: int
     stage_id: int
