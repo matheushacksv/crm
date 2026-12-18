@@ -137,6 +137,12 @@ class TestBulkUpdate:
             d.status == DealStatus.LOST and d.lost_reason == "Preço" for d in Deal.objects.all()
         )
 
+    def test_status_lost_with_other_reason(self, team, deals):
+        qs = services.select_deals(team["owner"])
+        changes = {"status": "lost", "lost_reason": "Outro", "lost_reason_detail": "SEM verba"}
+        services.bulk_update_deals(actor=team["owner"], deals=qs, changes=changes)
+        assert {d.lost_reason_detail for d in Deal.objects.all()} == {"Sem verba"}
+
     def test_tag_modes(self, team, deals):
         a, b, c = (tag(team["owner"], n) for n in "abc")
         qs = lambda: services.select_deals(team["owner"], ids=[d.pk for d in deals])  # noqa: E731
