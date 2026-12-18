@@ -138,7 +138,7 @@
           <section
             v-for="stage in pipeline?.stages ?? []"
             :key="stage.id"
-            class="group flex min-h-0 min-w-40 flex-1 basis-0 flex-col gap-2 rounded-lg bg-elevated/50 p-2 transition-shadow"
+            class="group flex min-h-0 min-w-40 flex-1 basis-0 flex-col gap-2 rounded-xl bg-elevated/50 p-2 transition-shadow dark:bg-white/[0.02]"
             :class="overStage === stage.id ? 'ring-2 ring-primary' : ''"
             data-testid="stage-column"
             @dragover.prevent="overStage = stage.id"
@@ -173,10 +173,10 @@
                 :key="deal.id"
                 :to="`/deals/${deal.id}`"
                 draggable="true"
-                class="relative block cursor-grab rounded-md border p-2.5 shadow-xs active:cursor-grabbing [&>p:last-of-type]:pe-8"
+                class="relative block cursor-grab rounded-lg border p-2.5 shadow-xs active:cursor-grabbing [&>p:last-of-type]:pe-8"
                 :class="[
                   dragging === deal.id ? 'opacity-50' : '',
-                  rotting(deal, stage) ? 'border-error bg-error/10' : 'border-default bg-default hover:border-accented'
+                  rotting(deal, stage) ? 'border-error bg-error/10' : 'border-default bg-default hover:border-primary/40 dark:bg-white/[0.03]'
                 ]"
                 :data-rotting="rotting(deal, stage) || undefined"
                 data-testid="deal-card"
