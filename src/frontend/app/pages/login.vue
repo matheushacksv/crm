@@ -139,7 +139,7 @@ async function onSubmit() {
   place-items: center;
   padding: 40px 18px;
   color: #fff;
-  font-family: "Poppins", "Segoe UI", Arial, sans-serif;
+  font-family: "Inter", "Segoe UI", Arial, sans-serif;
   letter-spacing: -0.008em;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;

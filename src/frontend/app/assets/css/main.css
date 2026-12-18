@@ -1,9 +1,9 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
-/* Grupo Enriquecedor design system: green brand, green-tinted neutrals, Poppins. */
+/* Grupo Enriquecedor colors (black + #17B867) with the Asimov design system look (design/asimov-design-system, not versioned): Inter, thin borders, rounder corners. */
 @theme static {
-  --font-sans: "Poppins", "Segoe UI", Arial, sans-serif;
+  --font-sans: "Inter", "Segoe UI", Arial, sans-serif;
 
   --color-brand-50: #e8f8ef;
   --color-brand-100: #d9f3e5;
@@ -42,36 +42,58 @@
 /* Light mode uses a darker green: the brand green as text on white is 2.4:1 (fails AA). */
 :root {
   --ui-primary: var(--color-brand-700);
+  --ui-success: var(--color-brand-700);
+  --ui-radius: 0.375rem;
 }
 
+/* Dark: a softer green than the brand #17B867 (less neon on black), translucent hairline borders. */
 .dark {
-  --ui-primary: var(--color-brand-500);
+  --ui-primary: var(--color-brand-600);
+  --ui-success: var(--color-brand-600);
   --ui-bg: var(--color-ink-950);
   --ui-bg-muted: var(--color-ink-900);
-  --ui-bg-elevated: var(--color-ink-800);
+  --ui-bg-elevated: #111311;
+  --ui-border: rgb(255 255 255 / 0.08);
+  --ui-border-muted: rgb(255 255 255 / 0.06);
+  --ui-border-accented: rgb(255 255 255 / 0.14);
 }
 
-/* Poppins (latin subset), self-hosted from the Grupo Enriquecedor design system. */
+/* A faint green glow at the top of the page. Static CSS on purpose: no WebGL/animated backgrounds (memory). */
+.dark body {
+  background-image: radial-gradient(60% 45% at 50% -8%, rgb(23 184 103 / 0.11), transparent 70%);
+  /* The page never scrolls and its content is position: fixed, so size the glow to the viewport. */
+  background-attachment: fixed;
+}
+
+/* Inter (latin subset), self-hosted from the Asimov design system (OFL, public/fonts/Inter-OFL.txt). */
 @font-face {
-  font-family: "Poppins";
+  font-family: "Inter";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("/fonts/Poppins-400.woff2") format("woff2");
+  src: url("/fonts/Inter-400.woff2") format("woff2");
 }
 
 @font-face {
-  font-family: "Poppins";
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/Inter-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("/fonts/Poppins-600.woff2") format("woff2");
+  src: url("/fonts/Inter-600.woff2") format("woff2");
 }
 
 @font-face {
-  font-family: "Poppins";
+  font-family: "Inter";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("/fonts/Poppins-700.woff2") format("woff2");
+  src: url("/fonts/Inter-700.woff2") format("woff2");
 }
