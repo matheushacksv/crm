@@ -98,13 +98,13 @@
         </section>
 
         <section class="space-y-2">
-          <nav aria-label="Etapas do funil" class="flex" data-testid="stage-bar">
+          <nav aria-label="Etapas do funil" class="flex gap-1" data-testid="stage-bar">
             <button
               v-for="stage in data.pipeline.stages"
               :key="stage.id"
               type="button"
-              class="chevron h-9 min-w-0 flex-1 truncate ps-5 pe-3 text-xs font-medium transition-colors first:ps-3 not-first:-ms-2 disabled:cursor-wait"
-              :class="isReached(stage) ? 'bg-primary text-inverted hover:bg-primary/85' : 'bg-elevated text-muted hover:bg-accented'"
+              class="h-8 min-w-0 flex-1 truncate rounded-full px-3 text-xs font-medium ring transition-colors disabled:cursor-wait"
+              :class="stageClass(stage)"
               :aria-current="stage.id === data.deal.stage_id ? 'step' : undefined"
               :title="`Mover para ${stage.name}`"
               :disabled="saving"
@@ -455,6 +455,14 @@ function isReached(stage: Stage): boolean {
   return !!current && stage.position <= current.position
 }
 
+// Pills: the current stage solid, the ones already passed a soft tint, the rest neutral.
+function stageClass(stage: Stage): string {
+  if (stage.id === data.value?.deal.stage_id) return 'bg-primary text-inverted ring-primary hover:bg-primary/85'
+  return isReached(stage)
+    ? 'bg-primary/15 text-highlighted ring-primary/25 hover:bg-primary/25'
+    : 'bg-elevated text-muted ring-default hover:bg-accented'
+}
+
 const { data: stageHistory, refresh: refreshStages } = useAsyncData(
   () => `deal-stages-${dealId.value}`,
   async () => company.value
@@ -622,13 +630,3 @@ async function moveToPipeline({ pipeline, stage_id }: { pipeline: MovePipeline, 
   await refreshStages()
 }
 </script>
-
-<style scoped>
-/* Arrow-shaped stages; each one's notch takes the previous one's tip. */
-.chevron {
-  clip-path: polygon(0 0, calc(100% - 0.625rem) 0, 100% 50%, calc(100% - 0.625rem) 100%, 0 100%, 0.625rem 50%);
-}
-.chevron:first-child {
-  clip-path: polygon(0 0, calc(100% - 0.625rem) 0, 100% 50%, calc(100% - 0.625rem) 100%, 0 100%);
-}
-</style>
