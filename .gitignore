@@ -10,3 +10,6 @@ coverage.xml
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Asimov design system (visual reference, kept only locally)
+/design/asimov-design-system/
