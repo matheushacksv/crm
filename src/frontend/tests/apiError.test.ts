@@ -30,6 +30,11 @@ describe('apiErrorMessage', () => {
       .toBe('Preencha os campos obrigatórios desta etapa: Valor, Etiquetas, Origem do lead.')
   })
 
+  it('translates the lost reason messages', () => {
+    expect(apiErrorMessage(httpError(409, { detail: 'There is already a lost reason with this name.' })))
+      .toBe('Já existe um motivo de perda com esse nome.')
+  })
+
   it('maps 429 to the throttling message', () => {
     expect(apiErrorMessage(httpError(429, { detail: 'Request was throttled.' })))
       .toBe('Muitas tentativas. Aguarde um minuto e tente novamente.')

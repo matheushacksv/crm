@@ -30,14 +30,20 @@ function validationItemMessage(item: unknown): string | null {
   return field ? `${field}: ${item.msg}` : item.msg
 }
 
-// The one API message shown in Portuguese for now (deal stage moves, incl. bulk); the rest awaits i18n.
+// The API messages shown in Portuguese for now (deal stage moves, lost reasons); the rest awaits i18n.
+const MESSAGES: Record<string, string> = {
+  'There is already a lost reason with this name.': 'Já existe um motivo de perda com esse nome.',
+  'Outro is reserved.': '"Outro" já existe e é fixo.',
+  'The Other reason cannot be renamed or deleted.': '"Outro" não pode ser renomeado nem excluído.',
+  'Describe the reason when it is Other.': 'Descreva o motivo quando for "Outro".'
+}
 const REQUIRED_PREFIX = 'Fill in the required fields for this stage: '
 const STANDARD_FIELD_NAMES: Record<string, string> = {
   Value: 'Valor', Person: 'Pessoa', Corporation: 'Empresa', Owner: 'Responsável', Tags: 'Etiquetas'
 }
 
 function translate(detail: string): string {
-  if (!detail.startsWith(REQUIRED_PREFIX)) return detail
+  if (!detail.startsWith(REQUIRED_PREFIX)) return MESSAGES[detail] ?? detail
   const names = detail.slice(REQUIRED_PREFIX.length).replace(/\.$/, '').split(', ')
   return `Preencha os campos obrigatórios desta etapa: ${names.map(n => STANDARD_FIELD_NAMES[n] ?? n).join(', ')}.`
 }

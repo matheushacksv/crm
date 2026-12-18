@@ -24,6 +24,7 @@ defineOptions({ name: 'SettingsPage' })
 
 // One tab per settings section; each section is a child page.
 const sections: NavigationMenuItem[] = [
-  { label: 'Campos personalizados', icon: 'i-lucide-list-plus', to: '/settings/fields' }
+  { label: 'Campos personalizados', icon: 'i-lucide-list-plus', to: '/settings/fields' },
+  { label: 'Configurações da empresa', icon: 'i-lucide-building', to: '/settings/company' }
 ]
 </script>
