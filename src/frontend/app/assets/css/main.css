@@ -44,6 +44,9 @@
   --ui-primary: var(--color-brand-700);
   --ui-success: var(--color-brand-700);
   --ui-radius: 0.375rem;
+  /* Side menu: tints of the logo grey (#9F9D9E). */
+  --app-sidebar-bg: #f1f0f0;
+  --app-sidebar-border: #e4e3e3;
 }
 
 /* Dark: a softer green than the brand #17B867 (less neon on black), translucent hairline borders. */
@@ -56,6 +59,8 @@
   --ui-border: rgb(255 255 255 / 0.08);
   --ui-border-muted: rgb(255 255 255 / 0.06);
   --ui-border-accented: rgb(255 255 255 / 0.14);
+  --app-sidebar-bg: #141313;
+  --app-sidebar-border: #232222;
 }
 
 /* A faint green glow at the top of the page. Static CSS on purpose: no WebGL/animated backgrounds (memory). */
