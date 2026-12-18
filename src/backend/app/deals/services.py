@@ -5,20 +5,33 @@ permissions will be added in a later PR. All reads go through
 `for_tenant` / `get_for_tenant`.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
 import pghistory
 from django.apps import apps
 from django.db import transaction
-from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery, Sum
+from django.db.models import (
+    BooleanField,
+    Case,
+    Count,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Sum,
+    Value,
+    When,
+)
 from django.utils import timezone
 
 from app.activities.models import Activity
 from app.activities.services import follow_deal_links
-from app.common.exceptions import Conflict, InvalidData, NotFound
+from app.common.exceptions import Conflict, InvalidData, NotAllowed, NotFound
 from app.companies.models import Company, Membership
+from app.companies.tenancy import get_for_tenant
 from app.corporations.models import Corporation
 from app.customfields.models import FieldEntity
 from app.customfields.services import clean_values, missing_required_fields
@@ -275,6 +288,7 @@ def create_deal(
 
 # A reason with one of these names (any case) asks for a typed detail.
 OTHER_LOST_REASONS = frozenset({"outro", "outros"})
+OTHER_FIXED = "The Other reason cannot be renamed or deleted."
 
 
 def _sentence(text: str) -> str:
@@ -424,7 +438,102 @@ def restore_deal(deal: Deal) -> None:
 
 
 def list_lost_reasons(actor: Membership) -> QuerySet[LostReason]:
-    return LostReason.objects.for_tenant(actor)
+    """The "Outro" reason always comes last, whatever its position."""
+    is_other = Case(
+        When(name__iregex=r"^(" + "|".join(sorted(OTHER_LOST_REASONS)) + ")$", then=Value(True)),
+        default=Value(False),
+        output_field=BooleanField(),
+    )
+    return (
+        LostReason.objects.for_tenant(actor)
+        .annotate(is_other=is_other)
+        .order_by("is_other", "position", "pk")
+    )
+
+
+def _require_reason_manager(actor: Membership) -> None:
+    if not actor.can_manage:
+        raise NotAllowed("Only owners and admins can manage lost reasons.")
+
+
+def _lock_company(company_id: Any) -> None:
+    """Serialize lost reason writes within a company."""
+    Company.objects.select_for_update().get(pk=company_id)
+
+
+def _reason_name(actor: Membership, name: str, *, exclude_id: int | None = None) -> str:
+    name = _sentence(name)
+    if not name:
+        raise InvalidData("The name cannot be blank.")
+    if name.casefold() in OTHER_LOST_REASONS:
+        raise InvalidData("Outro is reserved.")
+    taken = LostReason.objects.for_tenant(actor).filter(name__iexact=name)
+    if exclude_id is not None:
+        taken = taken.exclude(pk=exclude_id)
+    if taken.exists():
+        raise Conflict("There is already a lost reason with this name.")
+    return name
+
+
+def _renumber_reasons(reasons: Iterable[LostReason]) -> None:
+    reasons = list(reasons)
+    for position, reason in enumerate(reasons):
+        reason.position = position
+    LostReason.objects.bulk_update(reasons, ["position"])
+
+
+@transaction.atomic
+def create_lost_reason(*, actor: Membership, name: str) -> LostReason:
+    _require_reason_manager(actor)
+    _lock_company(actor.company_id)
+    name = _reason_name(actor, name)
+    # "Outro" lists last whatever its position, so the end of the line is fine.
+    position = LostReason.objects.for_tenant(actor).count()
+    return LostReason.objects.create(
+        company_id=actor.company_id, owner=actor.user, name=name, position=position
+    )
+
+
+@transaction.atomic
+def update_lost_reason(*, actor: Membership, reason_id: int, name: str) -> LostReason:
+    """Rename, and rewrite the text of the company's deals lost with the old name."""
+    _require_reason_manager(actor)
+    _lock_company(actor.company_id)
+    reason = get_for_tenant(LostReason, actor, reason_id)
+    if reason.name.casefold() in OTHER_LOST_REASONS:
+        raise InvalidData(OTHER_FIXED)
+    new_name = _reason_name(actor, name, exclude_id=reason.pk)
+    old_name = reason.name
+    if new_name != old_name:
+        reason.name = new_name
+        reason.save(update_fields=["name", "updated_at"])
+        Deal.all_objects.filter(company_id=actor.company_id, lost_reason=old_name).update(
+            lost_reason=new_name
+        )
+    return reason
+
+
+@transaction.atomic
+def reorder_lost_reasons(*, actor: Membership, reason_ids: Sequence[int]) -> list[LostReason]:
+    _require_reason_manager(actor)
+    _lock_company(actor.company_id)
+    reasons = {r.pk: r for r in LostReason.objects.for_tenant(actor)}
+    if len(reason_ids) != len(set(reason_ids)) or set(reason_ids) != set(reasons):
+        raise InvalidData("reason_ids must list every lost reason exactly once.")
+    _renumber_reasons(reasons[pk] for pk in reason_ids)
+    return list(list_lost_reasons(actor))
+
+
+@transaction.atomic
+def delete_lost_reason(*, actor: Membership, reason_id: int) -> None:
+    """Soft delete; deals keep their text."""
+    _require_reason_manager(actor)
+    _lock_company(actor.company_id)
+    reason = get_for_tenant(LostReason, actor, reason_id)
+    if reason.name.casefold() in OTHER_LOST_REASONS:
+        raise InvalidData(OTHER_FIXED)
+    reason.soft_delete()
+    _renumber_reasons(LostReason.objects.for_tenant(actor))
 
 
 def create_default_lost_reasons(company: Company) -> list[LostReason]:
