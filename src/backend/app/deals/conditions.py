@@ -45,6 +45,7 @@ FIELDS: dict[str, dict[str, Field]] = {
         "owner": Field("member", "owner_id"),
         "tags": Field("tag", "tags__id", multi=True),
         "lost_reason": Field("text", "lost_reason"),
+        "lost_reason_detail": Field("text", "lost_reason_detail"),
         **{n: Field("date", n) for n in _DEAL_DATES},
     },
     "person": _fields(

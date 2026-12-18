@@ -386,6 +386,25 @@ class TestStatus:
         with pytest.raises(InvalidData, match="only allowed for lost deals"):
             update(team, deal, status="open", lost_reason="x")
 
+    def test_other_reason_needs_a_detail_in_sentence_case(self, team, deal):
+        with pytest.raises(InvalidData, match="Describe the reason"):
+            update(team, deal, status="lost", lost_reason="Outro")
+        typed = "  NÃO   quis COMPRAR "
+        d = update(team, deal, status="lost", lost_reason="outros", lost_reason_detail=typed)
+        assert (d.lost_reason, d.lost_reason_detail) == ("outros", "Não quis comprar")
+        assert update(team, deal, lost_note="x").lost_reason_detail == "Não quis comprar"
+        with pytest.raises(InvalidData, match="Describe the reason"):
+            update(team, deal, lost_reason_detail="  ")
+        assert update(team, deal, lost_reason="Preço").lost_reason_detail == ""  # stale one dropped
+        with pytest.raises(InvalidData, match="only allowed when the reason is Other"):
+            update(team, deal, lost_reason_detail="x")
+        update(team, deal, lost_reason="Outro", lost_reason_detail="x")
+        assert update(team, deal, status="open").lost_reason_detail == ""
+
+    def test_lost_reason_detail_only_for_lost(self, team, deal):
+        with pytest.raises(InvalidData, match="lost_reason_detail is only allowed for lost deals"):
+            update(team, deal, lost_reason_detail="x")
+
     def test_invalid_status(self, team, deal):
         with pytest.raises(InvalidData, match="Invalid status"):
             update(team, deal, status="paused")

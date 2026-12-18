@@ -42,6 +42,8 @@ class Deal(TenantModel, ActivityFields):
     stage = models.ForeignKey("pipelines.Stage", on_delete=models.PROTECT, related_name="deals")
     status = models.CharField(max_length=4, choices=DealStatus, default=DealStatus.OPEN)
     lost_reason = models.CharField(max_length=255, blank=True)  # free text; a list comes later
+    # What the user typed when the reason is "Outro" (sentence case, see services._sentence).
+    lost_reason_detail = models.CharField(max_length=255, blank=True)
     lost_note = models.TextField(blank=True)
     won_at = _system_when()
     lost_at = _system_when()
