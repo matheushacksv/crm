@@ -7,6 +7,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from app.common.filters import TenantFilter
 from app.deals.models import Currency, DealStatus
+from app.deals.services import OTHER_LOST_REASONS
 from app.people.schemas import TagRefOut
 from app.tags.schemas import TagChange
 
@@ -203,6 +204,28 @@ class DealOut(Schema):
 class LostReasonOut(Schema):
     id: int
     name: str
+    is_other: bool
+
+    @staticmethod
+    def resolve_is_other(obj):
+        return obj.name.casefold() in OTHER_LOST_REASONS
+
+
+LostReasonName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+]
+
+
+class LostReasonIn(Schema):
+    name: LostReasonName
+
+
+class LostReasonPatch(Schema):
+    name: LostReasonName
+
+
+class LostReasonOrderIn(Schema):
+    reason_ids: list[int]
 
 
 class StageSummaryOut(Schema):
