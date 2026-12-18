@@ -317,7 +317,7 @@ def _apply_status(
 
 
 def _apply_detail(deal: Deal, detail: str | None) -> None:
-    """The "Outro" reason needs the typed detail; any other reason has none (a stale one is dropped)."""
+    """"Outro" needs the typed detail; other reasons have none (a stale one is dropped)."""
     if deal.lost_reason.casefold() not in OTHER_LOST_REASONS:
         if detail:
             raise InvalidData("lost_reason_detail is only allowed when the reason is Other.")
