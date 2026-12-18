@@ -14,6 +14,7 @@ const DEAL = {
   value: '15000.50',
   status: 'open' as const,
   lost_reason: '',
+  lost_reason_detail: '',
   lost_note: '',
   person_id: 7,
   person_name: 'Wagner Vinicius',
@@ -87,6 +88,11 @@ describe('deal standard section', () => {
   it('shows why a lost deal was lost', async () => {
     await mountSection({ status: 'lost', lost_reason: 'Preço', lost_note: 'Achou caro' })
     expect(rows()).toEqual(expect.arrayContaining(['Motivo da perdaPreço', 'Observação da perdaAchou caro']))
+  })
+
+  it('shows the typed detail of the Outro reason', async () => {
+    await mountSection({ status: 'lost', lost_reason: 'Outro', lost_reason_detail: 'Não quis comprar' })
+    expect(rows()).toContain('Motivo da perdaOutro · Não quis comprar')
   })
 
   it('hides the empty rows until the filter is on', async () => {

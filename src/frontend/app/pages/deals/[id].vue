@@ -337,6 +337,7 @@ interface Deal {
   pipeline_id: number
   stage_id: number
   lost_reason: string
+  lost_reason_detail: string
   lost_note: string
   person_id: number | null
   person_name: string | null

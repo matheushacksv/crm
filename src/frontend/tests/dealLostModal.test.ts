@@ -54,21 +54,27 @@ describe('deal lost modal', () => {
     expect(events.open).toEqual([[false]])
   })
 
-  it('takes a typed reason, and works without the list', async () => {
-    request.mockRejectedValue(new Error('boom'))
+  it('asks what the reason is when it is Outro', async () => {
+    request.mockResolvedValue([{ id: 1, name: 'Preço' }, { id: 8, name: 'Outro' }])
     const { wrapper, events } = await mountModal()
 
-    const select = wrapper.findComponent(USelectMenu)
-    expect(select.props('items')).toEqual([])
-    select.vm.$emit('create', 'Mudou de fornecedor')
+    expect(document.querySelector('[data-testid="lost-detail"]')).toBeNull()
+    wrapper.findComponent(USelectMenu).vm.$emit('update:modelValue', 'Outro')
     await flushPromises()
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="lost-confirm"]')!
+    expect(button.disabled).toBe(true)
+    const detail = document.querySelector<HTMLInputElement>('input[data-testid="lost-detail"], [data-testid="lost-detail"] input')!
+    detail.value = '  NÃO quis comprar '
+    detail.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(button.disabled).toBe(false)
     await confirm()
 
-    expect(events.confirm).toEqual([[{ lost_reason: 'Mudou de fornecedor', lost_note: '' }]])
+    expect(events.confirm).toEqual([[{ lost_reason: 'Outro', lost_note: '', lost_reason_detail: 'NÃO quis comprar' }]])
   })
 
-  it('allows no reason at all', async () => {
-    request.mockResolvedValue([])
+  it('allows no reason at all, even without the list', async () => {
+    request.mockRejectedValue(new Error('boom'))
     const { events } = await mountModal()
 
     await confirm()

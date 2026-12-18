@@ -37,6 +37,7 @@ const DEAL = {
   pipeline_id: 7,
   stage_id: 2,
   lost_reason: '',
+  lost_reason_detail: '',
   lost_note: '',
   person_id: 3,
   person_name: 'Ana Lima',

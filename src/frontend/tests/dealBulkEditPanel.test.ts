@@ -173,7 +173,7 @@ describe('deal bulk edit panel', () => {
     expect(sent().changes).toEqual({ status: 'lost', lost_reason: 'Preço', lost_note: 'Caro demais' })
   })
 
-  it('keeps a typed reason when the company\'s fail to load', async () => {
+  it('asks what the reason is when it is Outro, and works without the list', async () => {
     request.mockImplementation(async (url: string, opts?: { method?: string }) => {
       if (url.endsWith('/lost-reasons')) throw new Error('boom')
       if (opts?.method) return write(url, opts)
@@ -184,10 +184,17 @@ describe('deal bulk edit panel', () => {
     await select(wrapper, 'bulk-status', 'lost')
 
     const reason = wrapper.findAllComponents(USelectMenu).find(s => s.vm.$attrs['data-testid'] === 'bulk-lost-reason')!
-    reason.vm.$emit('create', 'Sumiu')
+    expect(reason.props('items')).toEqual([])
+    reason.vm.$emit('update:modelValue', 'Outro')
+    await flushPromises()
+    expect(el<HTMLButtonElement>('bulk-apply').disabled).toBe(true)
+    const detail = document.querySelector<HTMLInputElement>('input[data-testid="bulk-lost-detail"], [data-testid="bulk-lost-detail"] input')!
+    detail.value = ' Sumiu '
+    detail.dispatchEvent(new Event('input'))
+    await flushPromises()
     await apply()
 
-    expect(sent().changes).toEqual({ status: 'lost', lost_reason: 'Sumiu', lost_note: '' })
+    expect(sent().changes).toEqual({ status: 'lost', lost_reason: 'Outro', lost_note: '', lost_reason_detail: 'Sumiu' })
   })
 
   it('refuses an invalid value', async () => {

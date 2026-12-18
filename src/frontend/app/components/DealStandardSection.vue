@@ -89,7 +89,7 @@
       </SidebarRow>
       <template v-if="row.key === 'status' && deal.status === 'lost'">
         <SidebarRow v-if="deal.lost_reason" label="Motivo da perda" :icon="keys ? undefined : 'i-lucide-circle-x'">
-          {{ deal.lost_reason }}
+          {{ deal.lost_reason }}<template v-if="deal.lost_reason_detail"> · {{ deal.lost_reason_detail }}</template>
         </SidebarRow>
         <SidebarRow v-if="deal.lost_note" label="Observação da perda" :icon="keys ? undefined : 'i-lucide-message-square'">
           {{ deal.lost_note }}
@@ -111,6 +111,7 @@ interface Deal {
   value: string
   status: 'open' | 'won' | 'lost'
   lost_reason: string
+  lost_reason_detail: string
   lost_note: string
   person_id: number | null
   person_name: string | null

@@ -109,6 +109,7 @@ export const FILTER_FIELDS: Record<FilterEntity, FieldDef[]> = {
     { value: 'owner', label: 'Responsável', kind: 'member' },
     { value: 'tags', label: 'Etiquetas', kind: 'tag' },
     { value: 'lost_reason', label: 'Motivo da perda', kind: 'text' },
+    { value: 'lost_reason_detail', label: 'Detalhe do motivo da perda', kind: 'text' },
     created,
     { value: 'updated_at', label: 'Última atualização', kind: 'date' },
     { value: 'won_at', label: 'Data de ganho', kind: 'date' },

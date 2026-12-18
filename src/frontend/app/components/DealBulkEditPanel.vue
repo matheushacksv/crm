@@ -80,11 +80,18 @@
               <USelectMenu
                 v-model="state.lost_reason"
                 :items="reasons"
-                create-item
                 placeholder="Motivo da perda"
                 class="w-full"
                 data-testid="bulk-lost-reason"
-                @create="(name: string) => { reasons.push(name); state.lost_reason = name }"
+              />
+              <UInput
+                v-if="isOtherLostReason(state.lost_reason)"
+                v-model="state.lost_reason_detail"
+                :maxlength="255"
+                placeholder="Qual o motivo?"
+                aria-label="Qual o motivo?"
+                class="w-full"
+                data-testid="bulk-lost-detail"
               />
               <UTextarea
                 v-model="state.lost_note"
@@ -108,7 +115,7 @@
         <UButton
           label="Aplicar"
           :loading="saving"
-          :disabled="saving || (!Object.values(on).some(Boolean) && !Object.keys(custom).length)"
+          :disabled="saving || (!Object.values(on).some(Boolean) && !Object.keys(custom).length) || missingDetail"
           data-testid="bulk-apply"
           @click="apply"
         />
@@ -152,6 +159,7 @@ function blank() {
     tag_ids: [] as number[],
     status: 'open',
     lost_reason: undefined as string | undefined,
+    lost_reason_detail: '',
     lost_note: ''
   }
 }
@@ -159,6 +167,8 @@ function blank() {
 const OFF = { value: false, stage: false, person: false, corporation: false, owner: false, tags: false, status: false }
 const on = reactive({ ...OFF })
 const state = reactive(blank())
+// "Outro" needs its typed detail before applying.
+const missingDetail = computed(() => on.status && state.status === 'lost' && isOtherLostReason(state.lost_reason) && !state.lost_reason_detail.trim())
 const reasons = ref<string[]>([])
 const custom = ref<Record<string, unknown>>({})
 const saving = ref(false)
@@ -224,6 +234,7 @@ async function apply() {
     if (on.status) {
       changes.status = state.status
       if (state.status === 'lost') Object.assign(changes, { lost_reason: state.lost_reason?.trim() ?? '', lost_note: state.lost_note.trim() })
+      if (state.status === 'lost' && isOtherLostReason(state.lost_reason)) changes.lost_reason_detail = state.lost_reason_detail.trim()
     }
     if (Object.keys(custom.value).length) changes.custom_fields = { ...custom.value }
     const { count } = await api.request<{ count: number }>(`/companies/${company.value.id}/deals/bulk-update`, {
